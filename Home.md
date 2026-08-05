@@ -1,1 +1,102 @@
-Welcome to the vanillabp-camunda8-adapter wiki!
+## VanillaBP adapter for Camunda 8
+
+This adapter connects a [VanillaBP](https://www.vanillabp.io) business application to a
+[Camunda 8](https://camunda.com/platform/) cluster (SaaS or self-managed) without the business code depending on
+the Camunda API. Camunda 8 is a **remote, eventually consistent** engine: it cannot join your database
+transaction, so VanillaBP's two-phase start and its transaction outbox apply — see
+[Transactional behavior](Transactional-behavior).
+
+Everything not specific to Camunda 8 (workflow modules, workflow aggregates, the `@WorkflowTask` contract, BPMS
+migration, Spring Boot / Quarkus setup) is documented in the
+**[VanillaBP wiki](https://github.com/vanillabp/adapter-platform-integration/wiki)**. Read that first — this wiki
+only adds what is Camunda 8 specific.
+
+### Contents
+
+1. [Getting started](#getting-started)
+1. [Configuration](Configuration) — connecting to a cluster, all keys below `vanillabp.adapters.<id>.*`
+1. [Workflow tasks](Workflow-tasks) — job workers, timeouts, retries, user tasks
+1. [Message correlation](Message-correlation) — subscription injection, message TTL, idempotency
+1. [Transactional behavior](Transactional-behavior) — two-phase start, at-least-once, awareness probes
+1. [Modelling BPMN for Camunda 8](#modelling-bpmn-for-camunda-8)
+
+## Getting started
+
+### Spring Boot
+
+One dependency; it transitively pulls in the platform-neutral adapter core and the VanillaBP Spring Boot
+integration:
+
+```xml
+<dependency>
+  <groupId>org.camunda.community.vanillabp</groupId>
+  <artifactId>camunda8-adapter-spring-boot</artifactId>
+  <version>2.0.0-SNAPSHOT</version>
+</dependency>
+```
+
+### Quarkus
+
+Both VanillaBP and the adapter are Quarkus extensions, so both have to be added explicitly:
+
+```xml
+<dependency>
+  <groupId>io.vanillabp</groupId>
+  <artifactId>vanillabp-quarkus-integration</artifactId>
+  <version>2.0.0-SNAPSHOT</version>
+</dependency>
+<dependency>
+  <groupId>org.camunda.community.vanillabp</groupId>
+  <artifactId>camunda8-adapter-quarkus</artifactId>
+  <version>2.0.0-SNAPSHOT</version>
+</dependency>
+```
+
+### Minimal configuration
+
+The adapter provides the VanillaBP adapter *type* `camunda8`. Give an adapter instance an id, point its `type` at
+`camunda8`, add the cluster's connection and reference the id in the prioritized adapters:
+
+```yaml
+vanillabp:
+  prioritized-adapters:
+    - myengine
+  adapters:
+    myengine:
+      type: camunda8
+      mode: self-managed
+      rest-address: http://localhost:8080
+```
+
+All connection keys (self-managed and SaaS) are documented on the [Configuration](Configuration) page. An
+application whose adapter is not configured yet still boots — a guiding warning names the exact keys to add.
+
+Because Camunda 8 is remote, the application also needs a **phase-two outbox**. It works out of the box on JPA /
+JDBC and MongoDB setups; see
+[Configure the transaction outbox](https://github.com/vanillabp/adapter-platform-integration/wiki/Spring-Boot-integration#configure-the-transaction-outbox).
+
+## Supported Camunda version
+
+This adapter targets Camunda **8.8.x** and uses the plain Java client `io.camunda:camunda-client-java` — **not**
+Camunda's Spring SDK / Spring Zeebe: VanillaBP does the platform wiring and configuration itself, so a client
+carrying its own platform integration would conflict with it. (The deprecated `io.camunda:zeebe-client-java` is
+deliberately avoided.)
+
+## Modelling BPMN for Camunda 8
+
+Model with the [Camunda Modeler](https://camunda.com/download/modeler/) (Camunda 8 / *Cloud* diagrams) or
+[Camunda Web Modeler](https://camunda.io). The BPMN elements Camunda 8 supports are documented in the
+[Camunda 8 BPMN reference](https://docs.camunda.io/docs/components/modeler/bpmn/bpmn-coverage/).
+
+VanillaBP narrows this down considerably, because the workflow aggregate — not process variables — is the source
+of truth:
+
+- **Tasks** are wired by the `zeebe:taskDefinition` type — see [Workflow tasks](Workflow-tasks).
+- **User tasks** are Camunda-managed user tasks (`zeebe:userTask`) with an EXTERNAL form reference; that reference
+  is the task definition.
+- **Message catch events** need no `zeebe:subscription` correlation key — the adapter injects one pointing at the
+  aggregate ID variable at deployment. See [Message correlation](Message-correlation).
+- **Expressions** (FEEL) in gateways, timers and multi-instance collections read process variables. VanillaBP sets
+  only the aggregate's ID variable; further attributes reach the process through `@SyncWithBPMS` (a later story of
+  this adapter). Model decisions as explicit boolean aggregate attributes rather than as raw data — see
+  [Decoupling BPMN from the data model](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#decoupling-bpmn-from-the-data-model).

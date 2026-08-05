@@ -1,0 +1,89 @@
+# Workflow tasks on Camunda 8
+
+The generic contract of a `@WorkflowTask` method (aggregate loaded, method invoked, aggregate saved; `TaskException`
+= BPMN error with committed changes; any other exception = rollback and retry) is described in the
+[VanillaBP wiki](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks). This page adds
+what Camunda 8 does with it.
+
+## Wiring in the BPMN
+
+The task definition is the **`zeebe:taskDefinition` type** of the service task (also send, business-rule and
+script tasks) — set *Task definition → Type* in the modeler to the `@WorkflowTask` method's task definition (which
+defaults to the method name).
+
+Task wiring is validated at deployment: every BPMN task needs a matching `@WorkflowTask` method, and unwired
+`@WorkflowTask` methods are reported per module (classes whose processes are served by another adapter are not
+reported — the migration policy).
+
+## Delivery and execution model
+
+`@WorkflowTask` methods are served by **polling job workers**: one worker per distinct task definition found in
+the workflow module's BPMN files, opened when workflow processing starts.
+
+Deliveries are **at least once** — write handlers idempotently. Per delivered job:
+
+1. a NEW local transaction is opened and the aggregate loaded by its ID variable,
+1. the `@WorkflowTask` method is invoked,
+1. the aggregate is saved and the transaction **commits**,
+1. only then the outcome is reported to the cluster:
+   - normal return → *complete job*; a `NOT_FOUND` answer is tolerated with a WARN (the job was already completed
+     by an earlier delivery — the documented at-least-once residual);
+   - `TaskException` → *throw error* with the error code (BPMN error; the aggregate changes stay COMMITTED — the
+     Version-1 contract);
+   - any other exception → the local transaction is rolled back and the job is failed with decremented retries;
+     Camunda 8 redelivers until retries are exhausted, then raises an incident.
+
+## Job timeouts
+
+`job-timeout` (default `PT5M`) is how long a delivered job stays locked for the worker. Choose it **longer than
+the handler's worst-case runtime** — a too-short timeout causes duplicate invocations. It can be configured per
+adapter, workflow module, workflow and task — see [Configuration](Configuration#timeouts).
+
+**Limitation:** workers subscribe by job type only. If the SAME task definition appears with DIFFERENT resolved
+job timeouts within one module, the startup fails with a guiding message — give the definitions distinct names or
+align the timeouts.
+
+## Asynchronous tasks (`@TaskId`)
+
+A handler receiving the task ID (the job key) leaves the task open and completes it later via
+`ProcessService#completeTask`. Such a job must not be redelivered while it waits, so after the commit the adapter
+extends its lock ONCE to the `async-task-timeout` (default `P14D`). The worker's own `job-timeout` stays SHORT —
+it is the crash-recovery horizon for synchronous handlers. Complete the task within the `async-task-timeout`
+horizon, or it is redelivered (idempotency applies).
+
+`ProcessService#completeTask` / `#cancelTask`:
+
+- the job is located by its key (the `@TaskId` value);
+- the awareness probe and the phase-one check are the same NON-ADVANCING command — a lock refresh to the
+  `async-task-timeout`: success means the job exists, `NOT_FOUND` maps to "unknown", a connection failure to
+  "BPMS unavailable" (VanillaBP never falls back to another adapter then);
+- the phase-one check runs as late as possible, as a pre-commit transaction synchronization, minimizing the window
+  between check and dispatch;
+- phase two — after your commit, through the outbox — sends *complete job* respectively *throw error* (the BPMN
+  error code routes boundary events); a `NOT_FOUND` answer is tolerated with a WARN.
+
+**`@TaskEvent CANCELED` cannot be delivered for service tasks** — Zeebe does not notify workers about canceled
+jobs.
+
+## User tasks
+
+Camunda-managed user tasks (`zeebe:userTask`) with an **EXTERNAL form reference** — that reference IS the task
+definition (the Version-1 convention).
+
+At deployment the adapter adds the Version-1-compatible lifecycle task listeners to the BPMN model: per user task
+a `creating` listener (→ `@TaskEvent CREATED`) and a `canceling` listener (→ `CANCELED`), of type
+`io.vanillabp.userTask:<external form reference>` with `retries="0"`. The `creating` listener is inserted FIRST
+and the `canceling` listener LAST, so modeller-defined listeners stay in between. **Upgrading a Version-1
+application produces a byte-identical BPMN — no new process version.**
+
+- Listener jobs are consumed like normal jobs (one worker per listener job type), are ALWAYS completed, and
+  deliver the **user-task key** as `@TaskId`. A failing notification fails the listener job (retries 0 →
+  incident).
+- The notification handler is OPTIONAL.
+- `completeUserTask` completes by the user-task key after your commit; phase one re-checks existence pre-commit
+  via an empty user-task update carrying only an audit `action` — which is also the awareness probe. *Note:*
+  modeller-defined `updating` listeners would fire on such probes.
+- **`cancelUserTask` is NOT supported on Camunda 8.8.** The engine offers no command to cancel a Camunda-managed
+  user task by BPMN error (*throw error* is job-based), and Version 1's marker-variable workaround is broken by
+  Version 1's own admission. A guiding error explains it; support is expected with the Camunda 8.10 listener
+  capabilities.

@@ -1,0 +1,93 @@
+# Configuration
+
+Each adapter instance is connected to a cluster through VanillaBP's canonical per-adapter configuration location
+`vanillabp.adapters.<id>.*` (see
+[Configure the adapters](https://github.com/vanillabp/adapter-platform-integration/wiki/Spring-Boot-integration#configure-the-adapters)).
+The adapter ID identifies an adapter *instance*; the same type may be configured several times with different ids
+— the central migration scenario, e.g. an old on-prem cluster and a new SaaS cluster side by side.
+
+## Connecting to a cluster
+
+| Property | Applies to | Required | Description |
+|---|---|---|---|
+| `vanillabp.adapters.<id>.type` | both | yes | must be `camunda8` |
+| `vanillabp.adapters.<id>.mode` | both | no (default `self-managed`) | `self-managed` or `saas` |
+| `vanillabp.adapters.<id>.rest-address` | self-managed | yes (unless `prefer-rest-over-grpc=false`) | REST API address, e.g. `http://localhost:8080` |
+| `vanillabp.adapters.<id>.grpc-address` | self-managed | only if `prefer-rest-over-grpc=false` | gRPC address, e.g. `http://localhost:26500` |
+| `vanillabp.adapters.<id>.prefer-rest-over-grpc` | self-managed | no (default `true`) | use the REST API (recommended) or gRPC |
+| `vanillabp.adapters.<id>.cluster-id` | saas | yes | SaaS cluster ID |
+| `vanillabp.adapters.<id>.region` | saas | yes | SaaS region |
+| `vanillabp.adapters.<id>.client-id` | saas | yes | OAuth client ID |
+| `vanillabp.adapters.<id>.client-secret` | saas | yes | OAuth client secret |
+| `vanillabp.adapters.<id>.tenant-id` | both | no | Camunda 8 multi-tenancy tenant |
+
+Example (self-managed):
+
+```yaml
+vanillabp:
+  prioritized-adapters:
+    - myengine
+  adapters:
+    myengine:
+      type: camunda8
+      mode: self-managed
+      rest-address: http://localhost:8080
+```
+
+## Timeouts
+
+| Property | Default | Scope | Description |
+|---|---|---|---|
+| `job-timeout` | `PT5M` | adapter, workflow module, workflow, task | how long a delivered job stays locked for the worker |
+| `async-task-timeout` | `P14D` | adapter | how long an open `@TaskId` task's job lock is extended |
+
+`job-timeout` is a task-scoped property and can be configured at
+[all four levels](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#task-scoped-adapter-configuration)
+— the most specific configured value wins:
+
+```yaml
+vanillabp:
+  adapters:
+    myengine:
+      type: camunda8
+      job-timeout: PT5M           # adapter level (base)
+      async-task-timeout: P14D    # adapter level only
+  workflow-modules:
+    loan-approval:
+      adapters:
+        myengine:
+          job-timeout: PT2M       # per workflow module
+      workflows:
+        LoanApproval:
+          adapters:
+            myengine:
+              job-timeout: PT1M   # per workflow (BPMN process ID)
+          tasks:
+            assessRisk:
+              adapters:
+                myengine:
+                  job-timeout: PT10S  # per task (task definition)
+```
+
+See [Workflow tasks](Workflow-tasks) for how to choose these values and for the one-worker-per-job-type
+limitation.
+
+## Boot behavior
+
+Every configured adapter instance's connection configuration is validated **at startup**:
+
+- **entirely unconfigured** → the application still boots; a guiding WARN names the adapter id and the exact keys
+  to add (e.g. `vanillabp.adapters.myengine.rest-address`);
+- **inconsistent** (e.g. `mode: saas` without `cluster-id`) → the boot FAILS naming the missing keys — unless the
+  adapter is nowhere first in any prioritized-adapters list and its `deployment-failure` policy is `warn` (then
+  the application boots degraded with a warning; during a migration the old BPMS must not block the boot);
+- **fully configured** → the client is built eagerly at startup (building never contacts the cluster).
+
+Messages name property KEYS only — values, especially credentials like `client-secret`, are never echoed. Using an
+unconfigured adapter at runtime keeps a guiding failure message as a backstop.
+
+## BPMN deployment
+
+On startup the BPMN resources of each workflow module are deployed in a single deploy command per module. Camunda
+8 has no Camunda-7-style tenant-per-module; the configured `tenant-id` (if any) is used, otherwise the default
+tenant. **Workflow-module isolation therefore relies on unique BPMN process IDs across modules for now.**
