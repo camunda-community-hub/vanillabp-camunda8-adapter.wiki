@@ -10,7 +10,7 @@ The adapter ID identifies an adapter *instance*; the same type may be configured
 
 | Property | Applies to | Required | Description |
 |---|---|---|---|
-| `vanillabp.adapters.<id>.type` | both | yes | must be `camunda8` |
+| `vanillabp.adapters.<id>.type` | both | only if the id is not `camunda8` | must be `camunda8`; defaults to the adapter id |
 | `vanillabp.adapters.<id>.mode` | both | no (default `self-managed`) | `self-managed` or `saas` |
 | `vanillabp.adapters.<id>.rest-address` | self-managed | yes (unless `prefer-rest-over-grpc=false`) | REST API address, e.g. `http://localhost:8080` |
 | `vanillabp.adapters.<id>.grpc-address` | self-managed | only if `prefer-rest-over-grpc=false` | gRPC address, e.g. `http://localhost:26500` |

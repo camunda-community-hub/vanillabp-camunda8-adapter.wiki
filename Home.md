@@ -54,8 +54,19 @@ Both VanillaBP and the adapter are Quarkus extensions, so both have to be added 
 
 ### Minimal configuration
 
-The adapter provides the VanillaBP adapter *type* `camunda8`. Give an adapter instance an id, point its `type` at
-`camunda8`, add the cluster's connection and reference the id in the prioritized adapters:
+The adapter provides the VanillaBP adapter *type* `camunda8`. If Camunda 8 is the only BPMS of your application,
+name the adapter id after the type — then, by convention over configuration, neither `type` nor
+`prioritized-adapters` has to be configured and only the cluster's connection remains:
+
+```yaml
+vanillabp:
+  adapters:
+    camunda8:
+      rest-address: http://localhost:8080
+```
+
+Give the adapter instance a **custom id** whenever the id is not the type — e.g. to run an old and a new cluster
+side by side. Then the type and the priority list are required:
 
 ```yaml
 vanillabp:
