@@ -56,8 +56,10 @@ Both VanillaBP and the adapter are Quarkus extensions, so both have to be added 
 ### Minimal configuration
 
 The adapter provides the VanillaBP adapter *type* `camunda8`. If Camunda 8 is the only BPMS of your application,
-name the adapter id after the type — then, by convention over configuration, neither `type` nor
-`prioritized-adapters` has to be configured and only the cluster's connection remains:
+**adding the dependency is almost the whole configuration**: the adapter is derived from the classpath (its id is
+the type `camunda8`), your workflow modules are found by their descriptors and their BPMN is read from the
+[conventional location](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-modules#where-vanillabp-looks-for-bpmn-files)
+`classpath*:<workflow-module-id>/processes/camunda8`. Only the cluster's connection cannot be guessed:
 
 ```yaml
 vanillabp:

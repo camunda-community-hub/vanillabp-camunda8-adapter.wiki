@@ -34,6 +34,20 @@ vanillabp:
       rest-address: http://localhost:8080
 ```
 
+## Several clusters side by side
+
+The same type may be configured under several ids (an old and a new cluster during a migration) — they have to
+address DIFFERENT systems, otherwise VanillaBP's BPMS election would ask the same cluster twice. What "different"
+means is decided by this adapter:
+
+- **self-managed:** a different `rest-address` (respectively `grpc-address`),
+- **SaaS:** a different COMBINATION of `cluster-id` and `client-id` — addressing ONE cluster with two different
+  OAuth clients is a legitimate setup (separated permissions or quotas per workflow module), so the client id
+  counts as a distinction,
+- additionally a different `tenant-id` makes two ids distinct (different multi-tenancy tenants of one cluster).
+
+Two ids whose relevant keys are identical fail the boot with a guiding message naming the key to change.
+
 ## Timeouts
 
 | Property | Default | Scope | Description |
