@@ -18,6 +18,7 @@ only adds what is Camunda 8 specific.
 1. [Workflow tasks](Workflow-tasks) — job workers, timeouts, retries, user tasks
 1. [Message correlation](Message-correlation) — subscription injection, message TTL, idempotency
 1. [Transactional behavior](Transactional-behavior) — two-phase start, at-least-once, awareness probes
+1. [Viewing workflows](Viewing-workflows) — definitions, BPMN XML and history (and what secondary storage adds)
 1. [Modelling BPMN for Camunda 8](#modelling-bpmn-for-camunda-8)
 
 ## Getting started
