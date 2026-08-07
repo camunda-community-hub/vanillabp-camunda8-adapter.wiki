@@ -19,7 +19,7 @@ The adapter ID identifies an adapter *instance*; the same type may be configured
 | `vanillabp.adapters.<id>.region` | saas | yes | SaaS region |
 | `vanillabp.adapters.<id>.client-id` | saas | yes | OAuth client ID |
 | `vanillabp.adapters.<id>.client-secret` | saas | yes | OAuth client secret |
-| `vanillabp.adapters.<id>.tenant-id` | both | no | Camunda 8 multi-tenancy tenant |
+| `vanillabp.adapters.<id>.tenant-id` | both | no | names the multi-tenancy tenant used by the mode `by-adapter` (default: the workflow module id). Ignored by `use-prefix`/`none`, which use no tenant |
 
 Example (self-managed):
 
@@ -102,6 +102,19 @@ unconfigured adapter at runtime keeps a guiding failure message as a backstop.
 
 ## BPMN deployment
 
-On startup the BPMN resources of each workflow module are deployed in a single deploy command per module. Camunda
-8 has no Camunda-7-style tenant-per-module; the configured `tenant-id` (if any) is used, otherwise the default
-tenant. **Workflow-module isolation therefore relies on unique BPMN process IDs across modules for now.**
+On startup the BPMN resources of each workflow module are deployed in a single deploy command per module. Which
+scope they land in is decided by the
+[name-clash-avoidance mode](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-modules#how-name-clashes-are-avoided):
+
+| Mode | Deployment | Job workers |
+|---|---|---|
+| `by-adapter` (default) | into a **tenant named after the workflow module** — the version-1 behavior. `vanillabp.adapters.<id>.tenant-id` overrides the name (one tenant for several modules) | subscribe for that tenant |
+| `use-prefix` | into the **default tenant**, with prefixed identifiers instead: process ids, message names, error codes, signal/escalation names, **job types and the user-task form reference** (the latter two additionally scoped by their BPMN process) | subscribe for the prefixed job types |
+| `none` | into the default tenant, nothing prefixed — your identifiers have to be unique across modules | subscribe for the plain job types |
+
+Prefixing is what makes tenants avoidable, which matters because Camunda licenses per tenant. It is transparent:
+your BPMN, your business code and your configuration keep the plain identifiers, and the adapter translates at every
+boundary (starting a workflow, correlating a message, throwing a BPMN error, delivering a job, the viewer API).
+
+**A cluster without multi-tenancy rejects tenant ids.** Such a setup cannot use `by-adapter` — choose `use-prefix`
+(module isolation without tenants) or `none`.

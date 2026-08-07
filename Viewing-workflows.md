@@ -32,6 +32,10 @@ holds for elements which just completed.
 
 ## Addressing
 
+- Instance queries are restricted to what the workflow module actually uses: the **tenant** in mode `by-adapter`,
+  the **prefixed process definition id** in mode `use-prefix` (see
+  [Configuration](Configuration#bpmn-deployment)) — so another module deploying the same BPMN process id can never
+  be reported here.
 - The workflow is found by the process variable holding the **workflow aggregate's ID** (see
   [workflow aggregates](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates)).
 - The **history context** of a call activity is the called instance's **process instance key**. A context whose
