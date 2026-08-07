@@ -110,7 +110,9 @@ of truth:
   is the task definition.
 - **Message catch events** need no `zeebe:subscription` correlation key — the adapter injects one pointing at the
   aggregate ID variable at deployment. See [Message correlation](Message-correlation).
-- **Expressions** (FEEL) in gateways, timers and multi-instance collections read process variables. VanillaBP sets
-  only the aggregate's ID variable; further attributes reach the process through `@SyncWithBPMS` (a later story of
-  this adapter). Model decisions as explicit boolean aggregate attributes rather than as raw data — see
+- **Expressions** (FEEL) in gateways, timers and multi-instance collections read process variables. Since this is a
+  remote BPMS, everything the aggregate shares is pushed as process variables — by default all of it, narrowed with
+  `@SyncWithBPMS`/`@NoSyncWithBPMS` (see [Workflow tasks](Workflow-tasks#sharing-workflow-aggregate-data)) — plus
+  the technical variable carrying the aggregate's ID. Model decisions as explicit boolean aggregate attributes
+  rather than as raw data — see
   [Decoupling BPMN from the data model](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#decoupling-bpmn-from-the-data-model).
