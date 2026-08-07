@@ -92,9 +92,11 @@ application produces a byte-identical BPMN — no new process version.**
 
 This adapter talks to a **remote** cluster: a FEEL expression can only see what VanillaBP pushed as a process variable. The default of this adapter is therefore: **everything is shared** — unless you exclude it with `@NoSyncWithBPMS` (see [workflow aggregates](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#fine-grained-control-over-attributes-synchronized-to-the-bpms)).
 
-The shared attributes are pushed as process variables whenever the adapter talks to the cluster on behalf of a workflow: starting a workflow (also by message), completing an asynchronous task, completing a user task and correlating a message. All shared values travel every time.
+The shared attributes are pushed as process variables whenever the adapter talks to the cluster on behalf of a workflow: starting a workflow (also by message), **completing a job at the end of a `@WorkflowTask` method** (a `TaskException` becoming a BPMN error included), completing or canceling an asynchronous task, completing a user task and correlating a message. All shared values travel every time.
+
+The push at the end of a `@WorkflowTask` is what makes a **gateway directly behind a service task** work: it evaluates the values that method produced. The values are read AFTER the method's local transaction committed (the aggregate is loaded in an own transaction), keeping the at-least-once order of the worker untouched; if that read fails, the job is still completed — with the aggregate-ID variable only, and a warning naming the workflow.
+
+**User-task lifecycle listener jobs push nothing.** They only gate a transition of a user task that stays in the cluster: after `creating` nothing downstream is evaluated yet, and `canceling` means the task is being removed. The aggregate state reaches the cluster at the next real sync point — the completion of that user task.
 
 Independent of the annotations, the **workflow aggregate's ID is always written** as a process variable named after the aggregate's ID attribute — Camunda 8 has no business key, so that variable is how VanillaBP finds the workflow again. Message correlation additionally keeps its payload doctrine: no message CONTENT travels, only the aggregate state.
-
-*Known gap (story 28b):* a job completed by the adapter's own job worker (the regular `@WorkflowTask` path) does not push the values that task produced yet — a gateway directly after a service task therefore still evaluates the values of the previous sync point.
 
