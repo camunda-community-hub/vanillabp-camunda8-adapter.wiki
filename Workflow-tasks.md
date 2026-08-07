@@ -87,3 +87,14 @@ application produces a byte-identical BPMN — no new process version.**
   user task by BPMN error (*throw error* is job-based), and Version 1's marker-variable workaround is broken by
   Version 1's own admission. A guiding error explains it; support is expected with the Camunda 8.10 listener
   capabilities.
+
+## Sharing workflow-aggregate data
+
+This adapter talks to a **remote** cluster: a FEEL expression can only see what VanillaBP pushed as a process variable. The default of this adapter is therefore: **everything is shared** — unless you exclude it with `@NoSyncWithBPMS` (see [workflow aggregates](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#fine-grained-control-over-attributes-synchronized-to-the-bpms)).
+
+The shared attributes are pushed as process variables whenever the adapter talks to the cluster on behalf of a workflow: starting a workflow (also by message), completing an asynchronous task, completing a user task and correlating a message. All shared values travel every time.
+
+Independent of the annotations, the **workflow aggregate's ID is always written** as a process variable named after the aggregate's ID attribute — Camunda 8 has no business key, so that variable is how VanillaBP finds the workflow again. Message correlation additionally keeps its payload doctrine: no message CONTENT travels, only the aggregate state.
+
+*Known gap (story 28b):* a job completed by the adapter's own job worker (the regular `@WorkflowTask` path) does not push the values that task produced yet — a gateway directly after a service task therefore still evaluates the values of the previous sync point.
+
