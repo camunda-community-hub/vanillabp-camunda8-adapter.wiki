@@ -3,8 +3,8 @@
 Each adapter instance is connected to a cluster through VanillaBP's canonical per-adapter configuration location
 `vanillabp.adapters.<id>.*` (see
 [Configure the adapters](https://github.com/vanillabp/adapter-platform-integration/wiki/Spring-Boot-integration#configure-the-adapters)).
-The adapter ID identifies an adapter *instance*; the same type may be configured several times with different ids
-— the central migration scenario, e.g. an old on-prem cluster and a new SaaS cluster side by side.
+The adapter ID identifies an adapter *instance*, and the same type may be configured several times with different
+ids. That is the central migration scenario, e.g. an old on-prem cluster and a new SaaS cluster side by side.
 
 ## Connecting to a cluster
 
@@ -36,12 +36,12 @@ vanillabp:
 
 ## Several clusters side by side
 
-The same type may be configured under several ids (an old and a new cluster during a migration) — they have to
+The same type may be configured under several ids (an old and a new cluster during a migration), and they have to
 address DIFFERENT systems, otherwise VanillaBP's BPMS election would ask the same cluster twice. What "different"
 means is decided by this adapter:
 
 - **self-managed:** a different `rest-address` (respectively `grpc-address`),
-- **SaaS:** a different COMBINATION of `cluster-id` and `client-id` — addressing ONE cluster with two different
+- **SaaS:** a different COMBINATION of `cluster-id` and `client-id`. Addressing ONE cluster with two different
   OAuth clients is a legitimate setup (separated permissions or quotas per workflow module), so the client id
   counts as a distinction,
 - additionally a different `tenant-id` makes two ids distinct (different multi-tenancy tenants of one cluster).
@@ -56,8 +56,8 @@ Two ids whose relevant keys are identical fail the boot with a guiding message n
 | `async-task-timeout` | `P14D` | adapter | how long an open `@TaskId` task's job lock is extended |
 
 `job-timeout` is a task-scoped property and can be configured at
-[all four levels](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#task-scoped-adapter-configuration)
-— the most specific configured value wins:
+[all four levels](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#task-scoped-adapter-configuration),
+where the most specific configured value wins:
 
 ```yaml
 vanillabp:
@@ -90,14 +90,14 @@ limitation.
 
 Every configured adapter instance's connection configuration is validated **at startup**:
 
-- **entirely unconfigured** → the application still boots; a guiding WARN names the adapter id and the exact keys
-  to add (e.g. `vanillabp.adapters.myengine.rest-address`);
-- **inconsistent** (e.g. `mode: saas` without `cluster-id`) → the boot FAILS naming the missing keys — unless the
-  adapter is nowhere first in any prioritized-adapters list and its `deployment-failure` policy is `warn` (then
-  the application boots degraded with a warning; during a migration the old BPMS must not block the boot);
+- **entirely unconfigured** → the application still boots, and a guiding WARN names the adapter id and the exact
+  keys to add (e.g. `vanillabp.adapters.myengine.rest-address`);
+- **inconsistent** (e.g. `mode: saas` without `cluster-id`) → the boot FAILS naming the missing keys, unless the
+  adapter is nowhere first in any prioritized-adapters list and its `deployment-failure` policy is `warn`. Then
+  the application boots degraded with a warning, because during a migration the old BPMS must not block the boot;
 - **fully configured** → the client is built eagerly at startup (building never contacts the cluster).
 
-Messages name property KEYS only — values, especially credentials like `client-secret`, are never echoed. Using an
+Messages name property KEYS only. Values, especially credentials like `client-secret`, are never echoed. Using an
 unconfigured adapter at runtime keeps a guiding failure message as a backstop.
 
 ## BPMN deployment
@@ -108,13 +108,13 @@ scope they land in is decided by the
 
 | Mode | Deployment | Job workers |
 |---|---|---|
-| `by-adapter` (default) | into a **tenant named after the workflow module** — the version-1 behavior. `vanillabp.adapters.<id>.tenant-id` overrides the name (one tenant for several modules) | subscribe for that tenant |
+| `by-adapter` (default) | into a **tenant named after the workflow module**, the version-1 behavior. `vanillabp.adapters.<id>.tenant-id` overrides the name (one tenant for several modules) | subscribe for that tenant |
 | `use-prefix` | into the **default tenant**, with prefixed identifiers instead: process ids, message names, error codes, signal/escalation names, **job types and the user-task form reference** (the latter two additionally scoped by their BPMN process) | subscribe for the prefixed job types |
-| `none` | into the default tenant, nothing prefixed — your identifiers have to be unique across modules | subscribe for the plain job types |
+| `none` | into the default tenant, nothing prefixed, so your identifiers have to be unique across modules | subscribe for the plain job types |
 
 Prefixing is what makes tenants avoidable, which matters because Camunda licenses per tenant. It is transparent:
 your BPMN, your business code and your configuration keep the plain identifiers, and the adapter translates at every
 boundary (starting a workflow, correlating a message, throwing a BPMN error, delivering a job, the viewer API).
 
-**A cluster without multi-tenancy rejects tenant ids.** Such a setup cannot use `by-adapter` — choose `use-prefix`
-(module isolation without tenants) or `none`.
+**A cluster without multi-tenancy rejects tenant ids.** Such a setup cannot use `by-adapter`, so choose
+`use-prefix` (module isolation without tenants) or `none`.

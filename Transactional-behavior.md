@@ -8,12 +8,12 @@ against the cluster runs through VanillaBP's two-phase path plus the
 ## Starting a workflow
 
 - **Phase one** runs inside your transaction and only **validates** (resolves the aggregate ID, verifies the
-  client is configured). It never contacts the cluster — a remote call here would reintroduce ghost workflows on
-  rollback.
+  client is configured). It never contacts the cluster, because a remote call here would reintroduce ghost
+  workflows on rollback.
 - **Phase two** runs after your commit (through the outbox) and creates the process instance of the latest
   version with a **single process variable holding the workflow aggregate's ID** (as a string). The variable is
   named after the aggregate's ID property (`AggregatePersistenceAware.getAggregateIdName()`). No other variables
-  are set — synchronizing aggregate attributes is what `@SyncWithBPMS` is for.
+  are set, since synchronizing aggregate attributes is what `@SyncWithBPMS` is for.
 
 So a rollback takes the start with it, and a commit guarantees the workflow is started eventually.
 
@@ -24,13 +24,13 @@ The phase-two outbox has **at-least-once** semantics. The duplicate-start window
 - the outbox entry's unique idempotency key (one entry per workflow module, BPMN process and aggregate),
 - the DONE-retention of dispatched entries, and
 - a probe before every RE-dispatched start: an entry dispatched before checks via the process-instance search
-  whether the workflow already exists; if so, the entry is consumed without creating a second instance.
+  whether the workflow already exists, and if so, the entry is consumed without creating a second instance.
 
 A **residual window remains and is accepted** as an eventual-consistency property: after a hard crash between a
 successful instance creation and recording the dispatch, the retry's probe may not see the instance yet (query-API
-lag), and without secondary storage the probe cannot run at all. It then answers honestly "unknown" and the
-idempotent start proceeds — deliberately NOT the optimistic "active" of the election probe, which would skip and
-thereby LOSE workflows. **Do not build on exactly-once semantics.**
+lag), and without secondary storage the probe cannot run at all. It then answers "unknown" and the idempotent
+start proceeds. That is on purpose NOT the optimistic "active" of the election probe, which would skip and thereby
+LOSE workflows. **Do not build on exactly-once semantics.**
 
 ## Completing tasks and correlating messages
 
@@ -50,4 +50,4 @@ asks each adapter whether it knows a workflow or task:
 |---|---|---|
 | task | non-advancing job lock refresh | `NOT_FOUND` → unknown; connection failure → BPMS unavailable |
 | user task | empty user-task update carrying only an audit `action` | modeller-defined `updating` listeners fire |
-| workflow | process-instance search (query API) | **optimistic without secondary storage** — configure it for migrations |
+| workflow | process-instance search (query API) | **optimistic without secondary storage**, so configure it for migrations |

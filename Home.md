@@ -3,12 +3,12 @@
 This adapter connects a [VanillaBP](https://www.vanillabp.io) business application to a
 [Camunda 8](https://camunda.com/platform/) cluster (SaaS or self-managed) without the business code depending on
 the Camunda API. Camunda 8 is a **remote, eventually consistent** engine: it cannot join your database
-transaction, so VanillaBP's two-phase start and its transaction outbox apply — see
+transaction, so VanillaBP's two-phase start and its transaction outbox apply, see
 [Transactional behavior](Transactional-behavior).
 
 Everything not specific to Camunda 8 (workflow modules, workflow aggregates, the `@WorkflowTask` contract, BPMS
 migration, Spring Boot / Quarkus setup) is documented in the
-**[VanillaBP wiki](https://github.com/vanillabp/adapter-platform-integration/wiki)**. Read that first — this wiki
+**[VanillaBP wiki](https://github.com/vanillabp/adapter-platform-integration/wiki)**. Read that first. This wiki
 only adds what is Camunda 8 specific.
 
 ### Contents
@@ -68,7 +68,7 @@ vanillabp:
       rest-address: http://localhost:8080
 ```
 
-Give the adapter instance a **custom id** whenever the id is not the type — e.g. to run an old and a new cluster
+Give the adapter instance a **custom id** whenever the id is not the type, e.g. to run an old and a new cluster
 side by side. Then the type and the priority list are required:
 
 ```yaml
@@ -83,7 +83,7 @@ vanillabp:
 ```
 
 All connection keys (self-managed and SaaS) are documented on the [Configuration](Configuration) page. An
-application whose adapter is not configured yet still boots — a guiding warning names the exact keys to add.
+application whose adapter is not configured yet still boots, and a guiding warning names the exact keys to add.
 
 Because Camunda 8 is remote, the application also needs a **phase-two outbox**. It works out of the box on JPA /
 JDBC and MongoDB setups; see
@@ -91,10 +91,10 @@ JDBC and MongoDB setups; see
 
 ## Supported Camunda version
 
-This adapter targets Camunda **8.8.x** and uses the plain Java client `io.camunda:camunda-client-java` — **not**
+This adapter targets Camunda **8.8.x** and uses the plain Java client `io.camunda:camunda-client-java`, **not**
 Camunda's Spring SDK / Spring Zeebe: VanillaBP does the platform wiring and configuration itself, so a client
 carrying its own platform integration would conflict with it. (The deprecated `io.camunda:zeebe-client-java` is
-deliberately avoided.)
+avoided on purpose.)
 
 ## Modelling BPMN for Camunda 8
 
@@ -102,17 +102,17 @@ Model with the [Camunda Modeler](https://camunda.com/download/modeler/) (Camunda
 [Camunda Web Modeler](https://camunda.io). The BPMN elements Camunda 8 supports are documented in the
 [Camunda 8 BPMN reference](https://docs.camunda.io/docs/components/modeler/bpmn/bpmn-coverage/).
 
-VanillaBP narrows this down considerably, because the workflow aggregate — not process variables — is the source
+VanillaBP narrows this down considerably, because the workflow aggregate, not process variables, is the source
 of truth:
 
-- **Tasks** are wired by the `zeebe:taskDefinition` type — see [Workflow tasks](Workflow-tasks).
-- **User tasks** are Camunda-managed user tasks (`zeebe:userTask`) with an EXTERNAL form reference; that reference
-  is the task definition.
-- **Message catch events** need no `zeebe:subscription` correlation key — the adapter injects one pointing at the
+- **Tasks** are wired by the `zeebe:taskDefinition` type, see [Workflow tasks](Workflow-tasks).
+- **User tasks** are Camunda-managed user tasks (`zeebe:userTask`) with an EXTERNAL form reference, and that
+  reference is the task definition.
+- **Message catch events** need no `zeebe:subscription` correlation key. The adapter injects one pointing at the
   aggregate ID variable at deployment. See [Message correlation](Message-correlation).
 - **Expressions** (FEEL) in gateways, timers and multi-instance collections read process variables. Since this is a
-  remote BPMS, everything the aggregate shares is pushed as process variables — by default all of it, narrowed with
-  `@SyncWithBPMS`/`@NoSyncWithBPMS` (see [Workflow tasks](Workflow-tasks#sharing-workflow-aggregate-data)) — plus
+  remote BPMS, everything the aggregate shares is pushed as process variables (by default all of it, narrowed with
+  `@SyncWithBPMS`/`@NoSyncWithBPMS`, see [Workflow tasks](Workflow-tasks#sharing-workflow-aggregate-data)), plus
   the technical variable carrying the aggregate's ID. Model decisions as explicit boolean aggregate attributes
-  rather than as raw data — see
+  rather than as raw data, see
   [Decoupling BPMN from the data model](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#decoupling-bpmn-from-the-data-model).

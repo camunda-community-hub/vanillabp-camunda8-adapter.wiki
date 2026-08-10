@@ -7,18 +7,18 @@ Camunda 8 is remote and eventually consistent, so the adapter uses two sources:
 
 | Data | Source |
 |------|--------|
-| Process definitions, versions, BPMN XML | what **this application version deployed** — VanillaBP reads every workflow module's BPMN at each boot, so the models are available without contacting the cluster |
+| Process definitions, versions, BPMN XML | what **this application version deployed**: VanillaBP reads every workflow module's BPMN at each boot, so the models are available without contacting the cluster |
 | Which version a running workflow uses, the workflow timeline, definitions of PREVIOUS application versions | the cluster's **query API** (requires [secondary storage](https://docs.camunda.io/)) |
 
 ## Without secondary storage
 
 A cluster running without secondary storage (e.g. a bare broker) has no query API. The adapter then degrades
-honestly instead of failing:
+instead of failing:
 
 - `getProcessDefinitions` reports the definitions **deployed by the running application version** (with the
   cluster's process definition key and version, recorded at deployment time),
 - `getBpmnXml` serves those models,
-- `getWorkflowHistory` reports the definition and a `null` element history — the SPI's documented "not supported
+- `getWorkflowHistory` reports the definition and a `null` element history, the SPI's documented "not supported
   by the underlying BPMS",
 - a warning naming the reason is logged once per adapter id.
 
@@ -26,15 +26,15 @@ Configure secondary storage for the full viewing experience.
 
 ## Eventual consistency
 
-The query API lags behind the engine. A workflow started moments ago may not be visible yet; the adapter reports
-what *is* visible and never raises an error for the lag — a viewer polling shortly after sees the data. The same
+The query API lags behind the engine. A workflow started moments ago may not be visible yet. The adapter reports
+what *is* visible and never raises an error for the lag, so a viewer polling shortly after sees the data. The same
 holds for elements which just completed.
 
 ## Addressing
 
 - Instance queries are restricted to what the workflow module actually uses: the **tenant** in mode `by-adapter`,
   the **prefixed process definition id** in mode `use-prefix` (see
-  [Configuration](Configuration#bpmn-deployment)) — so another module deploying the same BPMN process id can never
+  [Configuration](Configuration#bpmn-deployment)), so another module deploying the same BPMN process id can never
   be reported here.
 - The workflow is found by the process variable holding the **workflow aggregate's ID** (see
   [workflow aggregates](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates)).
