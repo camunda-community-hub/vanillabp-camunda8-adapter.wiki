@@ -19,7 +19,8 @@ ids. That is the central migration scenario, e.g. an old on-prem cluster and a n
 | `vanillabp.adapters.<id>.region` | saas | yes | SaaS region |
 | `vanillabp.adapters.<id>.client-id` | saas | yes | OAuth client ID |
 | `vanillabp.adapters.<id>.client-secret` | saas | yes | OAuth client secret |
-| `vanillabp.adapters.<id>.tenant-id` | both | no | names the multi-tenancy tenant used by the mode `by-adapter` (default: the workflow module id). Ignored by `use-prefix`/`none`, which use no tenant |
+| `vanillabp.adapters.<id>.accept-unscoped-identifiers` | both | no (default `false`) | states that your identifiers are unique across all workflow modules, which silences the WARN logged while the mode `none` applies |
+| `vanillabp.adapters.<id>.tenant-id` | both | no | names the multi-tenancy tenant used by the mode `by-adapter` (default: the workflow module id). Configuring it while no level uses `by-adapter` fails the boot, because the deployment would ignore the name |
 
 Example (self-managed):
 
@@ -132,4 +133,30 @@ A third option is a Camunda 8 cluster per workflow module, configured as one ada
 ```
 
 An application whose identifiers are unique across all of its workflow modules, the usual case for a single module,
-can leave it at `none` and ignore the warning.
+can leave it at `none` and say so once:
+
+```yaml
+vanillabp:
+  adapters:
+    camunda8:
+      accept-unscoped-identifiers: true   # yes: unique across all workflow modules
+```
+
+The warning is then gone (a DEBUG line remains). This is an acknowledgement, not a log-level setting: with a wrong
+one, two workflow modules address the very same processes and jobs and nothing says so any more.
+
+### The cluster is asked about the tenant
+
+Where `by-adapter` applies, the adapter looks the tenant up in the cluster BEFORE deploying, so the two ways this can
+go wrong are named as VanillaBP properties instead of as the engine's rejection:
+
+- **multi-tenancy switched off** on the cluster: the boot fails asking for `use-prefix` or `none`, or for a cluster
+  with multi-tenancy enabled. Without this check the deploy command answers `Failed with code 400: 'Bad Request',
+  detail: Expected to handle request Deploy Resources with tenant identifier 'loan-approval', but multi-tenancy is
+  disabled` - true, but it names no property to change;
+- **the tenant does not exist** on the cluster: the boot fails naming the tenant, where the name comes from (the
+  workflow module id unless `tenant-id` says otherwise) and how to proceed - create the tenant, point at an existing
+  one, or deploy without a tenant.
+
+Only an answer of the cluster counts. An unreachable cluster or a timeout is left to the deployment itself, which
+runs into it right after and reports it as the connection problem it is.
