@@ -108,13 +108,28 @@ scope they land in is decided by the
 
 | Mode | Deployment | Job workers |
 |---|---|---|
-| `by-adapter` (default) | into a **tenant named after the workflow module**, the version-1 behavior. `vanillabp.adapters.<id>.tenant-id` overrides the name (one tenant for several modules) | subscribe for that tenant |
+| `by-adapter` | into a **tenant named after the workflow module**, the version-1 behavior. `vanillabp.adapters.<id>.tenant-id` overrides the name (one tenant for several modules) | subscribe for that tenant |
 | `use-prefix` | into the **default tenant**, with prefixed identifiers instead: process ids, message names, error codes, signal/escalation names, **job types and the user-task form reference** (the latter two additionally scoped by their BPMN process) | subscribe for the prefixed job types |
-| `none` | into the default tenant, nothing prefixed, so your identifiers have to be unique across modules | subscribe for the plain job types |
+| `none` (default) | into the default tenant, nothing prefixed, so your identifiers have to be unique across modules | subscribe for the plain job types |
 
 Prefixing is what makes tenants avoidable, which matters because Camunda licenses per tenant. It is transparent:
 your BPMN, your business code and your configuration keep the plain identifiers, and the adapter translates at every
 boundary (starting a workflow, correlating a message, throwing a BPMN error, delivering a job, the viewer API).
 
-**A cluster without multi-tenancy rejects tenant ids.** Such a setup cannot use `by-adapter`, so choose
-`use-prefix` (module isolation without tenants) or `none`.
+**A cluster without multi-tenancy rejects tenant ids.** A cluster started from the stock image has multi-tenancy
+switched off, which is why this adapter defaults to `none` instead of `by-adapter`: an application which configures
+nothing boots and deploys. Choose `by-adapter` only on a cluster with multi-tenancy enabled.
+
+Since `none` keeps nothing apart, the adapter logs a **WARN per workflow module** as long as it applies, whether
+configured or as the default, naming what Camunda 8 offers instead:
+
+```
+Workflow module 'loan-approval' is deployed to Camunda 8 (adapter 'camunda8') with name-clash-avoidance 'none'
+(nothing is configured, so the adapter's default applies). Its identifiers reach the cluster as they are - ...
+  vanillabp.adapters.camunda8.name-clash-avoidance: use-prefix   # VanillaBP prefixes the identifiers, no tenant needed
+  vanillabp.adapters.camunda8.name-clash-avoidance: by-adapter   # a tenant per workflow module - only on a cluster with multi-tenancy enabled
+A third option is a Camunda 8 cluster per workflow module, configured as one adapter id per cluster. ...
+```
+
+An application whose identifiers are unique across all of its workflow modules, the usual case for a single module,
+can leave it at `none` and ignore the warning.
