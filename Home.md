@@ -116,3 +116,13 @@ of truth:
   the technical variable carrying the aggregate's ID. Model decisions as explicit boolean aggregate attributes
   rather than as raw data, see
   [Decoupling BPMN from the data model](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#decoupling-bpmn-from-the-data-model).
+
+## Workflows the cluster starts itself
+
+A process with a **timer or signal start event** runs without anybody calling `startWorkflow`. While deploying, VanillaBP adds an **execution listener to that start event** (event type `end` - the cluster rejects `start` listeners on start events, and an `end` listener still gates the transition, so nothing of the process runs before the listener job is completed).
+
+The listener job builds the [workflow aggregate](https://github.com/vanillabp/adapter-platform-integration/wiki/Starting-workflows) and completes with the aggregate-ID variable plus the values shared per `@SyncWithBPMS` - the same variables a start through `ProcessService` would write.
+
+The aggregate's ID is the **process instance key**, not the timer's scheduled time: the cluster does not report that time to the listener, and the instance key survives a retried listener job, so a redelivery finds the aggregate instead of building a second one.
+
+**Conditional start events do not exist in Camunda 8.** A model carrying one is rejected by the cluster while deploying.
