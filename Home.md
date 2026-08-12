@@ -126,3 +126,10 @@ The listener job builds the [workflow aggregate](https://github.com/vanillabp/ad
 The aggregate's ID is the **process instance key**, not the timer's scheduled time: the cluster does not report that time to the listener, and the instance key survives a retried listener job, so a redelivery finds the aggregate instead of building a second one.
 
 **Conditional start events do not exist in Camunda 8.** A model carrying one is rejected by the cluster while deploying.
+
+
+## Signals
+
+`ProcessService.sendSignal(name)` broadcasts through the cluster's `BroadcastSignal` command **after the local transaction was committed** - the broadcast rides an outbox entry, so a rolled-back transaction never reaches the cluster.
+
+Two things follow from what the command offers: no payload travels with a signal, and there is nothing to deduplicate it by (unlike a message, which VanillaBP can give a message id). A redelivered outbox entry therefore broadcasts a second time.
