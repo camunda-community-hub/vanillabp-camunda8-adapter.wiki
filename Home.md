@@ -133,3 +133,10 @@ The aggregate's ID is the **process instance key**, not the timer's scheduled ti
 `ProcessService.sendSignal(name)` broadcasts through the cluster's `BroadcastSignal` command **after the local transaction was committed** - the broadcast rides an outbox entry, so a rolled-back transaction never reaches the cluster.
 
 Two things follow from what the command offers: no payload travels with a signal, and there is nothing to deduplicate it by (unlike a message, which VanillaBP can give a message id). A redelivered outbox entry therefore broadcasts a second time.
+
+
+## Telling the application that a workflow ended
+
+Where a workflow service declares a `@WorkflowEnded` method, VanillaBP adds an `end` execution listener to the PROCESS element while deploying, and opens a worker for it. The job is activated after the last element completed, and its completion lets the instance disappear.
+
+The cluster runs end listeners of COMPLETED instances only, so this adapter reports `COMPLETED` and never `TERMINATED` - a cancelled instance is removed without running them. And since the listener sits on the process, the job does not say which end event was reached.
