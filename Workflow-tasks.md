@@ -88,6 +88,24 @@ application produces a byte-identical BPMN and therefore no new process version.
   Version 1's own admission. A guiding error explains it. Support is expected with the Camunda 8.10 listener
   capabilities.
 
+## Versions of a process
+
+Camunda 8 counts a process definition's version upwards per BPMN process id, and every activated job carries the
+version of the definition its instance runs on. The adapter reports it with every task, user-task listener job,
+BPMS-initiated start and workflow end, so a
+[`version` made of numbers](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#versions-of-a-process)
+works against any cluster, without a query.
+
+A boundary naming the model's `zeebe:versionTag` is a different matter: a job never carries the tag, so the adapter
+has to ask the cluster which version carries which tag. That is a query-API search
+(`newProcessDefinitionSearchRequest`), which needs a cluster **with secondary storage**. Without it the adapter says
+so once and version specifications naming a tag match nothing, while specifications made of numbers keep working.
+
+The queries are few by design: one per process while the application starts (after the deployment) and one for a
+version the application never deployed itself, which is what a rolling deployment produces while another node is
+already ahead. The version of the model deployed by this very start needs no query: the deploy command reports it,
+and the tag is read from the model.
+
 ## Sharing workflow-aggregate data
 
 This adapter talks to a **remote** cluster: a FEEL expression can only see what VanillaBP pushed as a process variable. The default of this adapter is therefore **everything is shared**, unless you exclude it with `@NoSyncWithBPMS` (see [workflow aggregates](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#fine-grained-control-over-attributes-synchronized-to-the-bpms)).
