@@ -1,12 +1,22 @@
 # Configuration
 
+Two things have to fit for this adapter: its properties and your BPMN model.
+
+1. [Connecting to a cluster](#connecting-to-a-cluster)
+1. [Several clusters side by side](#several-clusters-side-by-side)
+1. [Timeouts](#timeouts)
+1. [Boot behavior](#boot-behavior)
+1. [Keeping workflow modules apart](#keeping-workflow-modules-apart)
+1. [The BPMN model for Camunda 8](#the-bpmn-model-for-camunda-8)
+1. [What reaches the cluster](#what-reaches-the-cluster)
+
+## Connecting to a cluster
+
 Each adapter instance is connected to a cluster through VanillaBP's canonical per-adapter configuration location
 `vanillabp.adapters.<id>.*` (see
 [Configure the adapters](https://github.com/vanillabp/adapter-platform-integration/wiki/Spring-Boot-integration#configure-the-adapters)).
 The adapter ID identifies an adapter *instance*, and the same type may be configured several times with different
 ids. That is the central migration scenario, e.g. an old on-prem cluster and a new SaaS cluster side by side.
-
-## Connecting to a cluster
 
 | Property | Applies to | Required | Description |
 |---|---|---|---|
@@ -56,7 +66,8 @@ Two ids whose relevant keys are identical fail the boot with a guiding message n
 | `job-timeout` | `PT5M` | adapter, workflow module, workflow, task | how long a delivered job stays locked for the worker |
 | `async-task-timeout` | `P14D` | adapter | how long an open `@TaskId` task's job lock is extended |
 
-`job-timeout` is a task-scoped property and can be configured at
+Choose `job-timeout` **longer than the handler's worst-case runtime**, because a too-short timeout causes
+duplicate invocations. It is a task-scoped property and can be configured at
 [all four levels](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#task-scoped-adapter-configuration),
 where the most specific configured value wins:
 
@@ -84,8 +95,12 @@ vanillabp:
                   job-timeout: PT10S  # per task (task definition)
 ```
 
-See [Workflow tasks](Workflow-tasks) for how to choose these values and for the one-worker-per-job-type
-limitation.
+**A job type has exactly one timeout.** Workers subscribe by job type, so if the SAME task definition appears with
+DIFFERENT resolved job timeouts within one module, the startup fails with a guiding message. Give the definitions
+distinct names or align the timeouts.
+
+`async-task-timeout` is the horizon for a task left open by a `@TaskId` handler: the adapter extends that job's
+lock once, so complete the task within it or the job is redelivered.
 
 ## Boot behavior
 
@@ -101,7 +116,7 @@ Every configured adapter instance's connection configuration is validated **at s
 Messages name property KEYS only. Values, especially credentials like `client-secret`, are never echoed. Using an
 unconfigured adapter at runtime keeps a guiding failure message as a backstop.
 
-## BPMN deployment
+## Keeping workflow modules apart
 
 On startup the BPMN resources of each workflow module are deployed in a single deploy command per module. Which
 scope they land in is decided by the
@@ -119,7 +134,9 @@ boundary (starting a workflow, correlating a message, throwing a BPMN error, del
 
 **A cluster without multi-tenancy rejects tenant ids.** A cluster started from the stock image has multi-tenancy
 switched off, which is why this adapter defaults to `none` instead of `by-adapter`: an application which configures
-nothing boots and deploys. Choose `by-adapter` only on a cluster with multi-tenancy enabled.
+nothing boots and deploys. Choose `by-adapter` only on a cluster with multi-tenancy enabled, and the adapter looks
+the tenant up before deploying, so a cluster without multi-tenancy and a tenant which does not exist are reported
+as VanillaBP properties to change rather than as the engine's rejection.
 
 Since `none` keeps nothing apart, the adapter logs a **WARN per workflow module** as long as it applies, whether
 configured or as the default, naming what Camunda 8 offers instead:
@@ -145,18 +162,60 @@ vanillabp:
 The warning is then gone (a DEBUG line remains). This is an acknowledgement, not a log-level setting: with a wrong
 one, two workflow modules address the very same processes and jobs and nothing says so any more.
 
-### The cluster is asked about the tenant
+## The BPMN model for Camunda 8
 
-Where `by-adapter` applies, the adapter looks the tenant up in the cluster BEFORE deploying, so the two ways this can
-go wrong are named as VanillaBP properties instead of as the engine's rejection:
+Model with the [Camunda Modeler](https://camunda.com/download/modeler/) (Camunda 8 / *Cloud* diagrams) or
+[Camunda Web Modeler](https://camunda.io). The BPMN elements Camunda 8 supports are documented in the
+[Camunda 8 BPMN reference](https://docs.camunda.io/docs/components/modeler/bpmn/bpmn-coverage/). What VanillaBP
+expects of the model:
 
-- **multi-tenancy switched off** on the cluster: the boot fails asking for `use-prefix` or `none`, or for a cluster
-  with multi-tenancy enabled. Without this check the deploy command answers `Failed with code 400: 'Bad Request',
-  detail: Expected to handle request Deploy Resources with tenant identifier 'loan-approval', but multi-tenancy is
-  disabled` - true, but it names no property to change;
-- **the tenant does not exist** on the cluster: the boot fails naming the tenant, where the name comes from (the
-  workflow module id unless `tenant-id` says otherwise) and how to proceed - create the tenant, point at an existing
-  one, or deploy without a tenant.
+| Element | What names the task definition | Notes |
+|---|---|---|
+| service, send, business-rule and script task | the **`zeebe:taskDefinition` type** | set *Task definition → Type* to the `@WorkflowTask` method's task definition, which defaults to the method name |
+| user task | the **EXTERNAL form reference** of a Camunda-managed user task (`zeebe:userTask`) | the version-1 convention; the adapter adds the lifecycle listeners itself |
+| message catch event, message boundary event, receive task | the message name | **no `zeebe:subscription` correlation key has to be modelled**, see below |
+| message start event | the message name | `startWorkflowByMessage` publishes with an empty correlation key |
 
-Only an answer of the cluster counts. An unreachable cluster or a timeout is left to the deployment itself, which
-runs into it right after and reports it as the connection problem it is.
+- **Message subscriptions are injected.** Camunda 8 correlates by a correlation key which the model has to point
+  at, so at deployment the adapter injects the expression `=<aggregate-ID variable>` into every message
+  subscription lacking one. An expression you modelled yourself stays untouched, which is why version-1 models
+  deploy unchanged. Where you use
+  [correlation ids](https://github.com/vanillabp/adapter-platform-integration/wiki/Message-correlation#correlation-ids-several-occurrences-of-the-same-message),
+  model the expression explicitly: the id becomes the message's correlation key, and the injected default targets
+  the aggregate ID.
+- **Expressions** (FEEL) in gateways, timers and multi-instance collections read process variables, so they see
+  what the aggregate shares, see [below](#what-reaches-the-cluster). Model decisions as explicit boolean aggregate
+  attributes rather than as raw data, see
+  [Decoupling BPMN from the data model](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#decoupling-bpmn-from-the-data-model).
+- **Versions** made of numbers work against any cluster: the cluster counts them upwards per process id and every
+  activated job carries the version its instance runs on. A boundary of
+  [`@WorkflowTask(version = ...)`](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#versions-of-a-process)
+  may also name the model's `zeebe:versionTag`, which needs the cluster's query API, see
+  [Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows).
+- **Conditional start events do not exist in Camunda 8**, and a model carrying one is rejected by the cluster
+  while deploying.
+
+## What reaches the cluster
+
+A FEEL expression can only see what VanillaBP pushed as a process variable, so the default of this adapter is that
+**everything is shared** unless you exclude it with `@NoSyncWithBPMS` (see
+[workflow aggregates](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#fine-grained-control-over-attributes-synchronized-to-the-bpms)).
+
+The shared attributes are pushed whenever the adapter talks to the cluster on behalf of a workflow: starting a
+workflow (also by message), **completing a job at the end of a `@WorkflowTask` method** (a `TaskException` becoming
+a BPMN error included), completing or canceling an asynchronous task, completing a user task and correlating a
+message. The push at the end of a `@WorkflowTask` is what makes a gateway directly behind a service task work, since
+it evaluates the values that method produced. User-task lifecycle listener jobs push nothing: they only gate a
+transition of a user task that stays in the cluster, and the aggregate state reaches the cluster at the completion
+of that user task.
+
+`ProcessService#aggregateChanged(aggregate)` pushes on its own, for the process instance respectively for the scope
+a task runs in. It needs the cluster's query API, see
+[Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows); where that is not
+available, model a task the workflow waits at, whose completion pushes the shared values as well.
+
+Independent of the annotations, the **workflow aggregate's ID is always written** as a process variable named after
+the aggregate's ID attribute. Camunda 8 has no business key, so that variable is how VanillaBP finds the workflow
+again, and it is always written as a string. Worth knowing when you search for instances yourself: the cluster
+stores variables as JSON and compares against that JSON, so `{"name":"id","value":"\"4711\""}` finds the instance
+and `"4711"` without the quotes finds nothing.

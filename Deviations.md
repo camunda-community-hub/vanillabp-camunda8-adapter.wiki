@@ -1,0 +1,72 @@
+# Deviations
+
+Where this adapter does not deliver what VanillaBP's platform-wide contract promises. Each entry names the gap and,
+where there is one, what will close it. The full explanation lives in the adapter's
+[`README.md`](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md), which is
+linked per entry.
+
+Everything not listed here works as the [VanillaBP wiki](https://github.com/vanillabp/adapter-platform-integration/wiki)
+describes it. The two-phase start and the at-least-once dispatch are not deviations but what a remote BPMS looks
+like in VanillaBP.
+
+## A cluster without secondary storage cannot be asked about workflows
+
+Finding a workflow by its aggregate's ID is a query-API search, and a cluster without secondary storage has no
+query API. Four things depend on it, and each degrades differently:
+
+- **the awareness probe** answers optimistically with a one-time WARN, which is fine while Camunda 8 is the only
+  BPMS and unsafe in a [migration setup](https://github.com/vanillabp/adapter-platform-integration/wiki/BPMS-migration),
+  where a wrong "yes" routes the operation to the wrong BPMS;
+- **`aggregateChanged`** fails with a guiding message instead of pretending the push happened. Completing a task
+  pushes the shared values as well, so a task the workflow waits at is the way out;
+- **version boundaries naming a `zeebe:versionTag`** match nothing, reported once. Boundaries made of numbers keep
+  working;
+- **the viewer** reports the definitions this application version deployed plus a `null` element history, the
+  SPI's documented "not supported by the underlying BPMS".
+
+Configure secondary storage for the cluster and all four work.
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#what-needs-secondary-storage)
+
+## An operation right after the start may not find its workflow
+
+The query API is eventually consistent, so a workflow started moments ago is not searchable yet and an operation
+on it fails with `WorkflowNotFoundException` although the workflow is running. Starting a workflow and correlating
+a message to it in quick succession is the case to watch. Story 54 gives VanillaBP a retry for exactly this
+window.
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#eventual-consistency-of-the-query-api)
+
+## `cancelUserTask` is not supported
+
+Camunda 8.8 offers no command to cancel a Camunda-managed user task by BPMN error, so the operation throws a
+guiding error rather than pretending to work. Expected to arrive with the Camunda 8.10 task-listener capabilities.
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#cancel-user-task)
+
+## `@TaskEvent CANCELED` is not delivered for service tasks
+
+An open asynchronous task whose activity is canceled (interrupting boundary event, instance termination) notifies
+nobody, because Zeebe does not tell workers about canceled jobs. Waiting for the `canceling` event type announced
+for Camunda 8.10.
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#task-cancellation-is-not-reported)
+
+## A cancelled workflow reports no end
+
+`@WorkflowEnded` methods are called for COMPLETED instances only: the cluster runs end listeners when an instance
+completes, and a cancelled one is removed without them, so the kind `TERMINATED` never arrives. This waits on the
+same Camunda 8.10 event type. That the notification does not name the end event reached is structural, since the
+listener sits on the process element rather than on the end event.
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#the-end-of-a-workflow)
+
+## Conditional events do not exist
+
+Camunda 8 has no conditional start, catch or boundary events, and a model carrying one is rejected while deploying.
+Pushing a changed aggregate is still useful, since the cluster evaluates a gateway behind the current element
+against the values it was given. Nothing announced.
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#conditional-events)
+
+## Message deduplication lasts as long as the message TTL
+
+A message correlated WITH a correlation id is deduplicated engine-side, because the outbox idempotency key travels
+as the Zeebe message id, and only for as long as the cluster buffers the message. A redelivery after the TTL could
+correlate a second time. That is the uniqueness window of the engine's own mechanism, not something the adapter
+can widen.
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#message-deduplication-lasts-for-the-message-ttl)
