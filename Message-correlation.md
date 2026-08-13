@@ -50,16 +50,22 @@ running migration scenarios.
 ## Pushing a changed aggregate
 
 `ProcessService#aggregateChanged(aggregate)` sends `SetVariables` for the process
-instance, `aggregateChanged(aggregate, taskId)` sends it for the element instance of that
-task with `local(true)` - the scope an instance of a multi-instance activity has of its
-own. Both happen AFTER the local transaction was committed, through the outbox, like every
-other operation of this adapter. What travels is the aggregate's shared state plus the
-technical aggregate-ID variable, read when the push is dispatched.
+instance. `aggregateChanged(aggregate, taskId)` sends it with `local(true)` for the element
+instance of the scope that task RUNS in - the process, an embedded subprocess, or the one
+iteration of a multi-instance embedded subprocess. Not for the task's own element instance:
+in Camunda 8 every element instance is a variable scope, and the one belonging to a task
+disappears with the task, so nothing would ever read what was written there.
+
+Both happen AFTER the local transaction was committed, through the outbox, like every other
+operation of this adapter. What travels is the aggregate's shared state plus the technical
+aggregate-ID variable, read when the push is dispatched.
 
 **It needs secondary storage.** Camunda 8 has no business key, and `SetVariables` takes a
 process-instance or element-instance key - so the query API is the only way from an
 aggregate's ID to those keys (the task id VanillaBP reports is the job's key, and a job
-knows its element instance). On a cluster without secondary storage the adapter fails with
+knows its element instance). Finding the scope AROUND a task takes a few queries more: the
+API reports the children of a scope but never the parent of one, so the adapter walks down
+from the process instance until the task's element instance shows up. On a cluster without secondary storage the adapter fails with
 a guiding message instead of pretending the push happened; a task completion still pushes
 the shared values, so modelling a task the workflow waits at is the way out there.
 
