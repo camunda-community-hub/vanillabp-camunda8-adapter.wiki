@@ -27,12 +27,15 @@ query API. Four things depend on it, and each degrades differently:
 Configure secondary storage for the cluster and all four work.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#what-needs-secondary-storage)
 
-## An operation right after the start may not find its workflow
+## An operation on a workflow this node never touched may not find it
 
-The query API is eventually consistent, so a workflow started moments ago is not searchable yet and an operation
-on it fails with `WorkflowNotFoundException` although the workflow is running. Starting a workflow and correlating
-a message to it in quick succession is the case to watch. Story 54 gives VanillaBP a retry for exactly this
-window.
+The query API is eventually consistent, so a workflow started moments ago is not searchable yet. VanillaBP waits
+that out where it knows this cluster holds the workflow, which covers the everyday "start a workflow, then
+correlate the message which lets it continue" (window:
+[`workflow-visibility-timeout`](Configuration#timeouts)). What it cannot cover is an application running on several
+nodes without a shared adapter cache: an operation reaching a node which neither started the workflow nor received
+a delivery for it has no such knowledge and fails with `WorkflowNotFoundException` while the cluster catches up.
+Retrying the business operation works, and so does providing a shared `WorkflowAdapterCache`.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#eventual-consistency-of-the-query-api)
 
 ## `cancelUserTask` is not supported

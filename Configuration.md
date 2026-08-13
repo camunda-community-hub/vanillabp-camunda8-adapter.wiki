@@ -65,6 +65,7 @@ Two ids whose relevant keys are identical fail the boot with a guiding message n
 |---|---|---|---|
 | `job-timeout` | `PT5M` | adapter, workflow module, workflow, task | how long a delivered job stays locked for the worker |
 | `async-task-timeout` | `P14D` | adapter | how long an open `@TaskId` task's job lock is extended |
+| `workflow-visibility-timeout` | `PT10S` | adapter | how long VanillaBP keeps looking for a workflow this cluster holds but does not report yet, see below |
 
 Choose `job-timeout` **longer than the handler's worst-case runtime**, because a too-short timeout causes
 duplicate invocations. It is a task-scoped property and can be configured at
@@ -101,6 +102,13 @@ distinct names or align the timeouts.
 
 `async-task-timeout` is the horizon for a task left open by a `@TaskId` handler: the adapter extends that job's
 lock once, so complete the task within it or the job is redelivered.
+
+`workflow-visibility-timeout` covers the lag of the query API. Finding a workflow means searching that API, and an
+exporter feeds it asynchronously, so a workflow started moments ago is not searchable yet. Where VanillaBP knows
+this cluster holds the workflow (it dispatched the start itself, or this cluster delivered a job of that workflow),
+it keeps asking for this long instead of reporting the workflow as unknown. That is what makes "start a workflow,
+then correlate the message which lets it continue" work in one go. Raise it for a slow exporter; a workflow nobody
+started still fails immediately, so raising it costs nothing but patience in the case it was raised for.
 
 ## Boot behavior
 
