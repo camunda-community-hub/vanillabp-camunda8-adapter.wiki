@@ -42,10 +42,22 @@ key as the message id and ONLY the aggregate-ID variable.
 ## Awareness (BPMS election)
 
 `awarenessOfWorkflow`, the probe deciding which BPMS holds a workflow in a
-[migration setup](https://github.com/vanillabp/adapter-platform-integration/wiki/BPMS-migration), uses the
-process-instance search of the query API. **Without secondary storage the adapter answers optimistically** (with a
-one-time guiding WARN). That is fine for single-BPMS setups, but configure secondary storage for the cluster when
-running migration scenarios.
+[migration setup](https://github.com/vanillabp/adapter-platform-integration/wiki/BPMS-migration), searches process
+instances by the variable carrying the workflow aggregate's ID. The same search carries `completeTask`,
+`cancelTask`, the user-task operations, message correlation, `aggregateChanged` and the viewer.
+
+A cluster stores variables as JSON and compares against that JSON, so the ID travels quoted - VanillaBP writes it as
+a string whatever type your aggregate's ID attribute has. Nothing to configure, but worth knowing when you run such
+a search yourself: `{"name":"id","value":"\"4711\""}` finds the instance, `"4711"` without the quotes finds
+nothing.
+
+**Without secondary storage the adapter answers optimistically** (with a one-time guiding WARN), because the query
+API is unavailable then. That is the fallback, not the normal case: it is fine for single-BPMS setups, and for
+migration scenarios (or for `aggregateChanged`) configure secondary storage for the cluster.
+
+The query API is eventually consistent, which the probe inherits: a workflow started moments ago may not be
+searchable yet, and an operation on it then fails with `WorkflowNotFoundException` although the workflow is
+running. Operations following a start within the same second are the case to watch.
 
 ## Pushing a changed aggregate
 
