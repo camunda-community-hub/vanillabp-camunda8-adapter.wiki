@@ -67,8 +67,10 @@ Two ids whose relevant keys are identical fail the boot with a guiding message n
 | `async-task-timeout` | `P14D` | adapter | how long an open `@TaskId` task's job lock is extended |
 | `workflow-visibility-timeout` | `PT10S` | adapter | how long VanillaBP keeps looking for a workflow this cluster holds but does not report yet, see below |
 
-Choose `job-timeout` **longer than the handler's worst-case runtime**, because a too-short timeout causes
-duplicate invocations. It is a task-scoped property and can be configured at
+Choose `job-timeout` **longer than the handler's worst-case runtime**. A too-short timeout hands the job to a
+second worker while the first one is still working, and two deliveries running at the same time both reach the
+handler - what VanillaBP remembers about a delivery can only speak about work which is already committed (see
+[a repeated delivery](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-repeated-delivery-does-not-run-your-handler-again)). It is a task-scoped property and can be configured at
 [all four levels](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#task-scoped-adapter-configuration),
 where the most specific configured value wins:
 
@@ -101,7 +103,9 @@ DIFFERENT resolved job timeouts within one module, the startup fails with a guid
 distinct names or align the timeouts.
 
 `async-task-timeout` is the horizon for a task left open by a `@TaskId` handler: the adapter extends that job's
-lock once, so complete the task within it or the job is redelivered.
+lock once, so complete the task within it or the job is redelivered. Such a redelivery no longer invokes the
+handler a second time: the cluster identifies a job by its KEY, which stays the same across every redelivery, and
+VanillaBP answers the repeated delivery with the outcome it recorded when the handler ran.
 
 `workflow-visibility-timeout` covers the lag of the query API. Finding a workflow means searching that API, and an
 exporter feeds it asynchronously, so a workflow started moments ago is not searchable yet. Where VanillaBP knows
