@@ -114,6 +114,11 @@ it keeps asking for this long instead of reporting the workflow as unknown. That
 then correlate the message which lets it continue" work in one go. Raise it for a slow exporter; a workflow nobody
 started still fails immediately, so raising it costs nothing but patience in the case it was raised for.
 
+The same window applies where a push of a changed aggregate has to find the scope a task runs in: that scope, too,
+is read from the query API. If it stays unknown, the adapter warns and skips the push instead of writing at the
+workflow's own scope, which every branch of the workflow reads - a value meant for one iteration of a
+multi-instance subprocess would silently overwrite what the siblings see.
+
 ## Boot behavior
 
 Every configured adapter instance's connection configuration is validated **at startup**:
