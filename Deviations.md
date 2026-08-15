@@ -66,6 +66,15 @@ Pushing a changed aggregate is still useful, since the cluster evaluates a gatew
 against the values it was given. Nothing announced.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#conditional-events)
 
+## Multi-instance has no loop cardinality
+
+A multi-instance element on Camunda 8 always iterates over a collection, and the engine reports neither the number
+of instances nor, to a nested task, the iteration of the element around it. `@MultiInstanceElement`,
+`@MultiInstanceIndex` and `@MultiInstanceTotal` work nevertheless: the adapter adds input mappings per
+multi-instance element while deploying, which carry the missing values. What stays is the model: a cardinality has
+to become a collection. Nothing announced.
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#multi-instance)
+
 ## Message deduplication lasts as long as the message TTL
 
 A message correlated WITH a correlation id is deduplicated engine-side, because the outbox idempotency key travels
