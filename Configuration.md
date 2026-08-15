@@ -212,6 +212,18 @@ expects of the model:
 - **Conditional start events do not exist in Camunda 8**, and a model carrying one is rejected by the cluster
   while deploying.
 
+## The versions this cluster still holds
+
+The [startup check of older versions](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#the-versions-your-bpms-still-holds)
+asks the cluster which versions of a process it holds, reads the model of each older one
+and counts the workflows still running on it. All three go through the query API, so they
+need a cluster WITH secondary storage - the same condition as version tags and the
+awareness probe.
+
+Without it the adapter says so once per process and the check stays off: nothing is
+reported about older versions, and `outfaded-versions` still applies, it just cannot tell
+you how many workflows it leaves behind.
+
 ## What reaches the cluster
 
 A FEEL expression can only see what VanillaBP pushed as a process variable, so the default of this adapter is that
