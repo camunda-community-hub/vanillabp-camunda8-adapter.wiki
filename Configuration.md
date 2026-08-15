@@ -107,6 +107,14 @@ lock once, so complete the task within it or the job is redelivered. Such a rede
 handler a second time: the cluster identifies a job by its KEY, which stays the same across every redelivery, and
 VanillaBP answers the repeated delivery with the outcome it recorded when the handler ran.
 
+A job whose handler failed - and a failed commit counts, for instance because another branch of the workflow
+changed the workflow aggregate in between
+([two writers on one aggregate](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#two-writers-on-one-aggregate)) -
+is reported to the cluster as failed. The cluster then counts the job's remaining retries down and redelivers it,
+and raises an incident once they are used up; Operate shows it, and resolving it means fixing the cause and
+retrying the job there. VanillaBP owns the transaction of a job it delivers, so the guiding message naming the
+conflict is logged by the application before the job is reported as failed.
+
 `workflow-visibility-timeout` covers the lag of the query API. Finding a workflow means searching that API, and an
 exporter feeds it asynchronously, so a workflow started moments ago is not searchable yet. Where VanillaBP knows
 this cluster holds the workflow (it dispatched the start itself, or this cluster delivered a job of that workflow),
