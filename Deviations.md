@@ -42,23 +42,24 @@ Retrying the business operation works, and so does providing a shared `WorkflowA
 
 ## `cancelUserTask` is not supported
 
-Camunda 8.8 offers no command to cancel a Camunda-managed user task by BPMN error, so the operation throws a
-guiding error rather than pretending to work. Expected to arrive with the Camunda 8.10 task-listener capabilities.
+No Camunda 8 cluster up to 8.9 offers a command to cancel a Camunda-managed user task by BPMN error, so the
+operation throws a guiding error naming your release line rather than pretending to work. The task listeners it
+needs arrive with 8.10, so support for it can only ever come on a line built against 8.10 or later.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#cancel-user-task)
 
 ## `@TaskEvent CANCELED` is not delivered for service tasks
 
 An open asynchronous task whose activity is canceled (interrupting boundary event, instance termination) notifies
-nobody, because Zeebe does not tell workers about canceled jobs. Waiting for the `canceling` event type announced
-for Camunda 8.10.
+nobody, because Zeebe does not tell workers about canceled jobs. The `canceling` event type it needs landed in
+8.10.0-alpha2, so this can only ever work on a line built against 8.10 or later.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#task-cancellation-is-not-reported)
 
 ## A cancelled workflow reports no end
 
 `@WorkflowEnded` methods are called for COMPLETED instances only: the cluster runs end listeners when an instance
 completes, and a cancelled one is removed without them, so the kind `TERMINATED` never arrives. This waits on the
-same Camunda 8.10 event type. That the notification does not name the end event reached is structural, since the
-listener sits on the process element rather than on the end event.
+same event type from 8.10 and therefore on a line built against it. That the notification does not name the end
+event reached is structural, since the listener sits on the process element rather than on the end event.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#the-end-of-a-workflow)
 
 ## Conditional events do not exist

@@ -14,6 +14,7 @@ only adds what a user of THIS adapter has to know:
 1. [Configuration](Configuration) — connecting to a cluster, all keys below `vanillabp.adapters.<id>.*`, and what your BPMN model has to look like
 1. [Deviations](Deviations) — where this adapter does not deliver what VanillaBP promises
 1. [Cluster APIs](Cluster-APIs) — every call this adapter makes against a cluster and what it is for
+1. [Which release line to use](#which-release-line-to-use) - the adapter is published once per Camunda 8 minor
 
 ## Getting started
 
@@ -88,9 +89,51 @@ degrade or fail, see [Deviations](Deviations#a-cluster-without-secondary-storage
 Which calls those are, and every other call this adapter makes, is listed on [Cluster APIs](Cluster-APIs) - the
 page to hand to whoever unlocks endpoints in your setup.
 
-## Supported Camunda version
+## Which release line to use
 
-This adapter targets Camunda **8.8.x** and uses the plain Java client `io.camunda:camunda-client-java`, **not**
-Camunda's Spring SDK / Spring Zeebe: VanillaBP does the platform wiring and configuration itself, so a client
-carrying its own platform integration would conflict with it. (The deprecated `io.camunda:zeebe-client-java` is
-avoided on purpose.)
+The adapter is published once per Camunda 8 minor, and the minor is part of the version. Take the line whose
+client pin is at or below your cluster's minor:
+
+| Your cluster | Version to use | Client it is built against | Cluster the tests ran against |
+|---|---|---|---|
+| 8.8.x | `2.x.y-8.8` | `8.8.35` | `camunda/camunda:8.8.35` |
+| 8.9.x and above | `2.x.y-8.9` | `8.9.16` | `camunda/camunda:8.9.16` |
+| 8.10 alpha | `2.x.y-8.10-alpha<n>` | `8.10.0-alpha4` | `camunda/camunda:8.10.0-alpha4` |
+
+The reason for the suffix is that Camunda promises a client against clusters of its own version and newer, and
+nothing about the other direction. The client a build was compiled against is therefore the lowest cluster
+version that build accepts, and a single artifact could not both use what only the newest cluster offers and
+still deliver bugfixes to you on 8.8.
+
+The last column is what the nightly CI actually ran. A cluster newer than that is not tested rather than
+unsupported: Camunda documents its clients as forward compatible, but that is Camunda's promise, not our test
+result.
+
+The methods you can call are the same on every line, and a build check enforces it, so you never have to read a
+version suffix to find out what exists. Where your cluster cannot do something the call fails with a message
+naming your line, `cancelUserTask` being the example. At startup the adapter logs its line and the client it was
+built against, so the log tells you which cluster minimum is in effect.
+
+### Moving to another line
+
+Moving to the next line means upgrading the cluster, so it is one decision rather than two. Renovate will not
+take it for you: extend the preset shipped with the adapter and it reads the suffix as a compatibility value,
+which it never changes on its own.
+
+```json
+{
+  "extends": ["github>vanillabp/camunda8-adapter//renovate/camunda8-lines.json"]
+}
+```
+
+A GA line lives until the next minor goes GA, so two GA lines exist at a time plus the preview against the
+alpha. When 8.10 goes GA, 8.9 becomes the previous GA and 8.8 ends, although Camunda supports 8.8 until April
+2027. That is our policy rather than a technical limit.
+
+Snapshots have no suffix yet. Until the first release they are `2.0.0-SNAPSHOT` of the current GA line.
+
+## The Camunda client
+
+The adapter uses the plain Java client `io.camunda:camunda-client-java`, **not** Camunda's Spring SDK / Spring
+Zeebe: VanillaBP does the platform wiring and configuration itself, so a client carrying its own platform
+integration would conflict with it. (The deprecated `io.camunda:zeebe-client-java` is avoided on purpose.)
