@@ -239,7 +239,9 @@ the most specific one wins (see
 | `worker-threads-bound` | adapter | `4` | how many handlers run at once while `worker-threads` is `virtual`. It defaults to the number the platform mode would have used, so the mode is a decision about threads and not about load. Configuring it without `virtual` fails the boot, because it would be ignored |
 | `max-jobs-active` | adapter | eight per slot, at most `32` | how many jobs ONE worker holds while its handlers work them off. At four slots that is the client's familiar 32; at one slot it scales down to 8, so the last job of a batch waits for seven handler runtimes instead of thirty-one. Camunda's rule is `max-jobs-active < slots × (job-timeout / average handler runtime)`. A value below the slot count fails the boot: some slots could never be busy |
 | `job-timeout` | adapter, module, workflow, task | `PT5M` | how long a delivered job stays locked for the worker. Longer than the worst-case runtime of the handler PLUS the queue in front of it, which is what `max-jobs-active` sizes |
-| `async-task-timeout` | adapter | `P14D` | how long an open `@TaskId` task's job lock is extended |
+| `async-task-lock-renewal` | adapter | `PT1H` | how long the lock of a job left open by a `@TaskId` handler is extended for, and with it how often that lock is renewed. It has to sit clearly below `vanillabp.outbox.retention` (seven days), because the record of the delivery is what answers the redelivery which renews the lock, and a value which is not below it fails the boot. What an hour costs is one activation, one read of the delivery record and one lock command per open task per window, which is 0,28 per second at 1.000 open tasks and 2,8 per second at 10.000, on the same execution slots your handlers run on |
+| `async-task-max-age-action` | adapter | `report` | what this adapter does with a task VanillaBP reports as older than `vanillabp.delivery.max-task-age` allows. `report` leaves it at that message, `incident` stops renewing the lock and fails the job, so the cluster raises an incident naming the workflow aggregate and the age. See [a task nobody completes](#a-task-nobody-completes) |
+| `vanillabp.delivery.max-task-age` | global, workflow module, workflow, task | `P30D` | how long a task may wait for its asynchronous completion before VanillaBP reports it. Not a Camunda 8 key and written here in full for that reason: the age is the same question on every BPMS, see [an open task and how old it is](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#an-open-task-and-how-old-it-is) |
 | `poll-interval` | adapter | `PT0.1S` | how long a worker waits before asking for work again. This is the client's own default and there is no reason to change it before you have measured one |
 | `request-timeout` | adapter | `PT10S` | how long a request to the cluster may take, which for an activation request is the long-polling window. Shortening it makes things worse: measured against 8.8, a shorter window cost 5.5 times the activation requests for a worse tail, so this property exists for the case nobody has met yet |
 | `stream-enabled` | adapter | `false` | whether the cluster PUSHES jobs to the workers instead of only answering their polls. It lowers the delivery latency and adds no concurrency, and it makes the client wrap the execution slots in a second limit of `max-jobs-active` permits whose acquire waits for the job timeout, so with streaming on the effective limit is the smaller of the two |
@@ -263,8 +265,9 @@ vanillabp:
   adapters:
     myengine:
       type: camunda8
-      job-timeout: PT5M           # adapter level (base)
-      async-task-timeout: P14D    # adapter level only
+      job-timeout: PT5M                 # adapter level (base)
+      async-task-lock-renewal: PT1H     # adapter level only
+      async-task-max-age-action: report # adapter level only
   workflow-modules:
     loan-approval:
       adapters:
@@ -322,10 +325,40 @@ multi-instance subprocess would silently overwrite what the siblings see.
 
 ### An asynchronous task, and the identity of a delivery
 
-`async-task-timeout` is the horizon for a task left open by a `@TaskId` handler: the adapter extends that job's
-lock once, so complete the task within it or the job is redelivered. Such a redelivery no longer invokes the
-handler a second time: the cluster identifies a job by its KEY, which stays the same across every redelivery, and
-VanillaBP answers the repeated delivery with the outcome it recorded when the handler ran.
+A task left open by a `@TaskId` handler keeps its job, and the adapter extends that job's lock by
+`async-task-lock-renewal`. When the window passes the cluster hands the very same job out again, VanillaBP answers
+that delivery with the outcome it recorded when the handler ran, and the adapter extends the lock by another window.
+The renewal is therefore driven by the cluster's own redelivery rather than by a timer of VanillaBP's, your handler
+never sees any of it, and the job survives for as long as the workflow needs it. What a redelivery does not do is
+invoke the handler again: the cluster identifies a job by its KEY, which stays the same across every redelivery.
+
+The window is one hour by default, and the number is a relation rather than a preference. The record answering the
+redelivery is kept for `vanillabp.outbox.retention`, seven days by default, so the window has to stay well below it;
+an hour is a factor of 168, which survives a retention somebody lowered without thinking about this. Going lower
+costs more than it looks: every renewal is an activation, a read of the delivery record and a lock command, and it
+runs on the same execution slots your handlers use. A window which is not below the retention ends the boot with a
+message naming both properties and both values.
+
+The key used to be called `async-task-timeout` and it meant something else, a horizon of fourteen days a job's lock
+was extended to once. That horizon outlived the records which keep a redelivery from running the handler again, so
+every asynchronous task open longer than it was processed twice without anybody being told. Configuring the old key
+now ends the boot with a message naming the new one.
+
+### A task nobody completes
+
+Nothing in the renewal asks whether the task is still expected, and there is deliberately no callback for it: an
+application which knows its task is obsolete has `ProcessService#cancelTask`, and one which lost track of the task
+could not answer such a question truthfully anyway. What VanillaBP does instead is measure. The delivery record
+carries the moment the handler ran, so the distance to now is the age of the open task, and
+`vanillabp.delivery.max-task-age` says how long that may be. It is thirty days by default and it reports rather than
+acts, because a task waiting for a person or for a partner may legitimately run for weeks. The report is one WARNING
+per task naming the workflow module, the process, the workflow aggregate and the age, not one per renewal.
+
+On Camunda 8 there is somewhere better to put it than a log, which is what `async-task-max-age-action: incident` is
+for. The adapter then stops renewing the lock of an overdue task and fails its job with no retries left, so the
+cluster raises an incident carrying the same facts. Operate shows it next to every other incident, and resolving it
+means completing or cancelling the task and retrying the job there. Camunda 7 and the Process-Engine-API have no lock
+to renew and therefore nothing to add beyond the report.
 
 **A job key is unique inside ONE cluster, and that has one consequence worth knowing.** VanillaBP remembers a
 processed delivery under a key which starts with the adapter id, so two adapter ids never share an identity - a
