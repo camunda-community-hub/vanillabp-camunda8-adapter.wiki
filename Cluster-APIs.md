@@ -1,0 +1,85 @@
+# Which cluster APIs the adapter uses
+
+Some Camunda 8 setups unlock endpoints one by one, and whoever does that wants to know why an application needs
+each of them. This page lists every call this adapter makes against a cluster, what it is for and when it happens.
+Nothing else is called: the adapter uses the plain Java client `io.camunda:camunda-client-java` and no other route
+into the cluster.
+
+Transport is not per feature. Everything the engine itself executes goes over gRPC or REST depending on
+[`prefer-rest-over-grpc`](Configuration#connecting-to-a-cluster) (REST by default); the searches, the user-task
+commands, the tenant check and reading a model are REST only, because Camunda 8 offers them only there. Where a
+[tenant applies](Configuration#keeping-workflow-modules-apart), it is part of the worker subscriptions and of the
+commands which create something.
+
+## While the application starts
+
+| What VanillaBP does | Client call | Cluster API | When |
+|---|---|---|---|
+| Deploy the BPMN files of a workflow module | `newDeployResourceCommand` | Deployment | once per workflow module holding executable BPMN |
+| Verify the tenant exists before deploying into it | `newTenantGetRequest` | Tenant | once per tenant, only where a tenant applies |
+| Subscribe a worker per task definition | `newWorker(...).open()` | Job activation | one per `@WorkflowTask` task definition |
+| Subscribe the workers behind user-task lifecycle events, BPMS-initiated starts and the end of a workflow | `newWorker(...).open()` | Job activation | only for the models which use those features |
+
+Job workers poll, they do not stream, and the adapter closes every worker when the application stops.
+
+## While workflows run
+
+These are the answers to a job the cluster handed out.
+
+| What VanillaBP does | Client call | Cluster API | When |
+|---|---|---|---|
+| Report a task as done, pushing the shared aggregate values | `newCompleteCommand` | Job | end of every `@WorkflowTask` method which returned normally |
+| Report a task as failed, so the cluster counts retries down and raises an incident | `newFailCommand` | Job | the method threw, or its transaction did not commit |
+| Raise a BPMN error | `newThrowErrorCommand` | Job | the method threw a `TaskException` |
+| Keep the job locked while an asynchronous task waits for its `completeTask` | `newUpdateTimeoutCommand` | Job | asynchronous tasks only, see [`async-task-timeout`](Configuration#timeouts) |
+
+## What your code triggers
+
+Everything here runs in phase two, dispatched by the transaction outbox after your transaction committed.
+
+| What VanillaBP does | Client call | Cluster API | When |
+|---|---|---|---|
+| Start a workflow | `newCreateInstanceCommand` | Process instance | `ProcessService#startWorkflow` |
+| Start a workflow through a message start event | `newPublishMessageCommand` | Message | `startWorkflowByMessage` |
+| Correlate a message with a running workflow | `newPublishMessageCommand` | Message | `correlateMessage` |
+| Send a signal | `newBroadcastSignalCommand` | Signal | `sendSignal` |
+| Complete an asynchronous task | `newCompleteCommand` | Job | `completeTask` |
+| Cancel an asynchronous task by a BPMN error | `newThrowErrorCommand` | Job | `cancelTask` |
+| Complete a user task | `newCompleteUserTaskCommand` | User task | `completeUserTask` |
+| Check that a task or user task still exists before the local transaction commits | `newUpdateTimeoutCommand`, `newUpdateUserTaskCommand` | Job, user task | before every complete or cancel, and for the awareness probe of a task |
+| Push a changed workflow aggregate | `newSetVariablesCommand` | Variable | `aggregateChanged` |
+
+The existence checks change nothing in the workflow. The user-task one is an update carrying only the action
+`io.vanillabp:probe`, which does fire task listeners a modeller attached to updating.
+
+## What goes through the search API
+
+These need a cluster WITH secondary storage. Without it each of them degrades in its own way, described in
+[Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows).
+
+| What VanillaBP does | Client call | When |
+|---|---|---|
+| Find the workflow belonging to a workflow aggregate | `newProcessInstanceSearchRequest` | before every operation on an existing workflow, before re-dispatching a start whose outcome is unclear, and for the viewer |
+| Find the scope a task runs in, so a pushed value does not leak into sibling branches | `newElementInstanceSearchRequest`, `newJobSearchRequest` | `aggregateChanged` with a task id |
+| Ask which versions of a process the cluster holds | `newProcessDefinitionSearchRequest` | version tags in `@WorkflowTask(version = ...)`, and the [check of older versions](Configuration#the-versions-this-cluster-still-holds) |
+| Read the model of a version this application did not deploy | `newProcessDefinitionGetXmlRequest` | the same check, and the viewer showing an older definition; the definition key it needs comes from the search above |
+| Read elements and open incidents of a workflow | `newElementInstanceSearchRequest`, `newIncidentsByProcessInstanceSearchRequest` | the viewer's history |
+
+### Correlating a message searches, although correlating itself does not
+
+Publishing a message is an engine command and needs no search. What searches is the step before it: VanillaBP first
+asks which BPMS holds the workflow of this aggregate, and on Camunda 8 the only way to answer that is a search for
+the process instance carrying the aggregate's ID as a variable, because Camunda 8 has no business key. The same
+probe runs before completing or canceling a task and before the viewer reads anything.
+
+Without secondary storage that probe answers optimistically that the workflow is active, says so once as a warning
+and publishes the message anyway. That is fine while Camunda 8 is the only BPMS of the application. In a
+[BPMS migration](https://github.com/vanillabp/adapter-platform-integration/wiki/BPMS-migration) it is not, because
+an optimistic yes routes the message to the wrong engine.
+
+## What the adapter never calls
+
+No instance is cancelled, modified or migrated by this adapter, no decision is evaluated, no topology or status
+request is sent, and no variable is read back from the cluster: the workflow aggregate in your database is the
+state VanillaBP works with. A cluster which refuses everything not listed on this page runs a VanillaBP application
+without any loss.

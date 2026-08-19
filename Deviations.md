@@ -24,7 +24,9 @@ query API. Four things depend on it, and each degrades differently:
 - **the viewer** reports the definitions this application version deployed plus a `null` element history, the
   SPI's documented "not supported by the underlying BPMS".
 
-Configure secondary storage for the cluster and all four work.
+Configure secondary storage for the cluster and all four work. Which calls search and which do not is listed on
+[Cluster APIs](Cluster-APIs); the one which surprises people is message correlation, where publishing the message
+needs no search but locating the workflow before it does.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#what-needs-secondary-storage)
 
 ## An operation on a workflow this node never touched may not find it

@@ -13,6 +13,7 @@ only adds what a user of THIS adapter has to know:
 1. [Getting started](#getting-started)
 1. [Configuration](Configuration) — connecting to a cluster, all keys below `vanillabp.adapters.<id>.*`, and what your BPMN model has to look like
 1. [Deviations](Deviations) — where this adapter does not deliver what VanillaBP promises
+1. [Cluster APIs](Cluster-APIs) — every call this adapter makes against a cluster and what it is for
 
 ## Getting started
 
@@ -84,6 +85,8 @@ JDBC and MongoDB setups; see
 
 **Give the cluster its secondary storage.** Several operations need the cluster's query API, and without it they
 degrade or fail, see [Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows).
+Which calls those are, and every other call this adapter makes, is listed on [Cluster APIs](Cluster-APIs) - the
+page to hand to whoever unlocks endpoints in your setup.
 
 ## Supported Camunda version
 

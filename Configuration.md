@@ -232,6 +232,8 @@ Without it the adapter says so once per process and the check stays off: nothing
 reported about older versions, and `outfaded-versions` still applies, it just cannot tell
 you how many workflows it leaves behind.
 
+Which cluster APIs all of this uses, and what each of them is for, is listed on [Cluster APIs](Cluster-APIs).
+
 ## What reaches the cluster
 
 A FEEL expression can only see what VanillaBP pushed as a process variable, so the default of this adapter is that
