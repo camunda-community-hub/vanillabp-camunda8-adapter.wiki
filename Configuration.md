@@ -107,6 +107,18 @@ lock once, so complete the task within it or the job is redelivered. Such a rede
 handler a second time: the cluster identifies a job by its KEY, which stays the same across every redelivery, and
 VanillaBP answers the repeated delivery with the outcome it recorded when the handler ran.
 
+**A job key is unique inside ONE cluster, and that has one consequence worth knowing.** VanillaBP remembers a
+processed delivery under a key which starts with the adapter id, so two adapter ids never share an identity - a
+migration between two clusters, which is exactly two differently configured `camunda8` adapter ids, is safe even
+though both clusters hand out the same job keys. What is NOT safe is keeping one adapter id while REPLACING its
+cluster: a rebuilt cluster (a restore, a freshly created environment) starts its keys over, so a record of the old
+cluster can answer a delivery of the new one and that task is silently skipped. When you replace a cluster, delete
+the records of that adapter id: every one of them carries it at the front of its key, so
+`DELETE FROM VANILLABP_TASK_DELIVERY WHERE DELIVERY_KEY LIKE 'my-c8|%'` respectively the same prefix on `_id` in the
+collection `vanillabp-task-deliveries` - and where only that one adapter writes to the table, emptying it does the
+job as well. The records are hints about work which is already committed, so losing them costs nothing but the
+deduplication window.
+
 A job whose handler failed - and a failed commit counts, for instance because another branch of the workflow
 changed the workflow aggregate in between
 ([two writers on one aggregate](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#two-writers-on-one-aggregate)) -
