@@ -4,7 +4,8 @@ Two things have to fit for this adapter: its properties and your BPMN model.
 
 1. [Connecting to a cluster](#connecting-to-a-cluster)
 1. [Several clusters side by side](#several-clusters-side-by-side)
-1. [Timeouts](#timeouts)
+1. [How many handlers run at once](#how-many-handlers-run-at-once)
+1. [Timeouts and worker settings](#timeouts-and-worker-settings)
 1. [Boot behavior](#boot-behavior)
 1. [Keeping workflow modules apart](#keeping-workflow-modules-apart)
 1. [The BPMN model for Camunda 8](#the-bpmn-model-for-camunda-8)
@@ -59,20 +60,82 @@ means is decided by this adapter:
 
 Two ids whose relevant keys are identical fail the boot with a guiding message naming the key to change.
 
-## Timeouts
+## How many handlers run at once
 
-| Property | Default | Scope | Description |
+Every worker of one adapter id shares a fixed number of execution slots, and a `@WorkflowTask` method holds one of
+them for as long as it runs. That covers all four kinds of worker this adapter opens: one per task definition, one
+per user-task lifecycle listener, one per start event the cluster fires itself, and one per process whose end is
+reported. It covers every workflow module the adapter serves as well, so blocking inside a handler is never a
+local decision.
+
+The default is four slots on four platform threads. The Camunda client's own default is one, and one is too few
+for a reason beyond throughput: on the 8.8 client that single thread also schedules the polls of every worker, so
+a handler which blocks stops the adapter from asking the cluster for work at all, and no client-side signal shows
+it. Measured against a real cluster, an unrelated job of another worker waited 8 seconds behind a blocking handler
+with one thread, and 13 milliseconds with four.
+
+Size the number against your database connection pool rather than against the CPU. Every running handler holds a
+connection for the length of VanillaBP's transaction, and the usual pools are ten (Hikari) or twenty (Agroal)
+connections wide, so four leaves room for the rest of the application. Raise it where your handlers wait on remote
+calls, and raise the pool with it.
+
+```yaml
+vanillabp:
+  adapters:
+    myengine:
+      worker-threads: 8
+```
+
+At startup the adapter logs one line per adapter id naming the execution model, the number of slots,
+`max-jobs-active` and the default `job-timeout`, because those four together are the sizing decision.
+
+### Virtual threads
+
+`worker-threads: virtual` runs each handler on a virtual thread. The adapter then hands the client an executor of
+its own: a small pool of platform threads for the timing, a virtual thread per handler for the work. On the 8.8
+line that is worth having by itself, since a blocking handler can no longer starve the polling; the 8.9 client
+separates the two on its own.
+
+Virtual threads have no limit, and the client's limit counts per worker, so the executor is bounded by
+`worker-threads-bound`. Its default is the same four the platform mode would have used, which means switching the
+mode changes how threads are made and not how much runs at once.
+
+Whether a handler pins its carrier thread was measured before this mode was offered, on Java 21 with
+`-Djdk.tracePinnedThreads=full` and the `jdk.VirtualThreadPinned` JFR event: Spring's transaction manager and
+Narayana on Quarkus, each against H2 and against PostgreSQL, produced no pinning at all. An older driver may still
+hold a monitor across a blocking call, and JDK 24 removes the question for everyone. If your stack is exotic, take
+the measurement yourself before switching.
+
+## Timeouts and worker settings
+
+All of these keys live at `vanillabp.adapters.<id>.*`. The scope column says where else a value may be set, where
+the most specific one wins (see
+[task-scoped adapter configuration](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#task-scoped-adapter-configuration)).
+
+| Property | Scope | Default | What it decides |
 |---|---|---|---|
-| `job-timeout` | `PT5M` | adapter, workflow module, workflow, task | how long a delivered job stays locked for the worker |
-| `async-task-timeout` | `P14D` | adapter | how long an open `@TaskId` task's job lock is extended |
-| `workflow-visibility-timeout` | `PT10S` | adapter | how long VanillaBP keeps looking for a workflow this cluster holds but does not report yet, see below |
+| `worker-threads` | adapter | `4` | how many handlers of this adapter id run at once, as a number of platform threads or the literal `virtual`. Size it against the connection pool, see [above](#how-many-handlers-run-at-once) |
+| `worker-threads-bound` | adapter | `4` | how many handlers run at once while `worker-threads` is `virtual`. It defaults to the number the platform mode would have used, so the mode is a decision about threads and not about load. Configuring it without `virtual` fails the boot, because it would be ignored |
+| `max-jobs-active` | adapter | eight per slot, at most `32` | how many jobs ONE worker holds while its handlers work them off. At four slots that is the client's familiar 32; at one slot it scales down to 8, so the last job of a batch waits for seven handler runtimes instead of thirty-one. Camunda's rule is `max-jobs-active < slots × (job-timeout / average handler runtime)`. A value below the slot count fails the boot: some slots could never be busy |
+| `job-timeout` | adapter, module, workflow, task | `PT5M` | how long a delivered job stays locked for the worker. Longer than the worst-case runtime of the handler PLUS the queue in front of it, which is what `max-jobs-active` sizes |
+| `async-task-timeout` | adapter | `P14D` | how long an open `@TaskId` task's job lock is extended |
+| `poll-interval` | adapter | `PT0.1S` | how long a worker waits before asking for work again. This is the client's own default and there is no reason to change it before you have measured one |
+| `request-timeout` | adapter | `PT10S` | how long a request to the cluster may take, which for an activation request is the long-polling window. Shortening it makes things worse: measured against 8.8, a shorter window cost 5.5 times the activation requests for a worse tail, so this property exists for the case nobody has met yet |
+| `stream-enabled` | adapter | `false` | whether the cluster PUSHES jobs to the workers instead of only answering their polls. It lowers the delivery latency and adds no concurrency, and it makes the client wrap the execution slots in a second limit of `max-jobs-active` permits whose acquire waits for the job timeout, so with streaming on the effective limit is the smaller of the two |
+| `stream-timeout` | adapter | the client's | how long a job stream stays open before the client re-opens it. Only relevant with `stream-enabled` |
+| `message-time-to-live` | adapter | `PT1H` | how long the cluster buffers a published message waiting for a subscription. It is also the window a message id deduplicates in, which matters because the outbox may retry a correlation much later, see [message deduplication](Deviations#message-deduplication-lasts-for-the-message-ttl) |
+| `max-message-size` | adapter | the client's | the largest message the client accepts, in bytes |
+| `keep-alive` | adapter | the client's | the keep-alive interval of the client's connections |
+| `max-http-connections` | adapter | the client's | how many HTTP connections the REST transport may open |
+| `override-authority` | adapter | none | the authority a TLS certificate is verified against, for a gateway reached under another name than its certificate carries |
+| `workflow-visibility-timeout` | adapter | `PT10S` | how long VanillaBP keeps looking for a workflow this cluster holds but does not report yet, see [below](#the-lag-of-the-query-api) |
 
 Choose `job-timeout` **longer than the handler's worst-case runtime**. A too-short timeout hands the job to a
 second worker while the first one is still working, and two deliveries running at the same time both reach the
 handler - what VanillaBP remembers about a delivery can only speak about work which is already committed (see
-[a repeated delivery](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-repeated-delivery-does-not-run-your-handler-again)). It is a task-scoped property and can be configured at
-[all four levels](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#task-scoped-adapter-configuration),
-where the most specific configured value wins:
+[a repeated delivery](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-repeated-delivery-does-not-run-your-handler-again)).
+The queue in front of the handler counts too: with `max-jobs-active` at 32 and four slots, the last job of a full
+batch waits for seven handler runtimes before its own starts, while its lock has been running down all along.
 
 ```yaml
 vanillabp:
@@ -102,6 +165,42 @@ vanillabp:
 DIFFERENT resolved job timeouts within one module, the startup fails with a guiding message. Give the definitions
 distinct names or align the timeouts.
 
+### The lock of the workers which serve no task
+
+Three of the four worker kinds do not belong to a task: the user-task lifecycle listeners, the start events the
+cluster fires itself, and the processes whose end is reported. They run your code inside a transaction exactly
+like a task does, so their lock is `job-timeout` as well, resolved at adapter, workflow-module and workflow level.
+There is no task level for them, since there is no task to name. The default is the same five minutes, not a
+shorter value: there is no reason for two rules.
+
+What an expiring lock means differs per worker, and in all three cases the cluster hands the job out again rather
+than failing it:
+
+- a **user-task listener** job gates the transition of a user task. Until it is completed the task is not created
+  respectively not cancelled, and after the lock expires your `@TaskEvent` handler is called a second time for the
+  same task.
+- a **start-event listener** job gates everything behind the start event. The workflow aggregate is built when the
+  job is delivered, and a redelivery finds the aggregate again instead of building a second one, because its id is
+  the process instance key.
+- a **workflow-end listener** job is what lets the finished instance disappear. After the lock expires the
+  `@WorkflowEnded` method is called again for the same workflow.
+
+### The lag of the query API
+
+`workflow-visibility-timeout` covers the lag of the query API. Finding a workflow means searching that API, and an
+exporter feeds it asynchronously, so a workflow started moments ago is not searchable yet. Where VanillaBP knows
+this cluster holds the workflow (it dispatched the start itself, or this cluster delivered a job of that workflow),
+it keeps asking for this long instead of reporting the workflow as unknown. That is what makes "start a workflow,
+then correlate the message which lets it continue" work in one go. Raise it for a slow exporter; a workflow nobody
+started still fails immediately, so raising it costs nothing but patience in the case it was raised for.
+
+The same window applies where a push of a changed aggregate has to find the scope a task runs in: that scope, too,
+is read from the query API. If it stays unknown, the adapter warns and skips the push instead of writing at the
+workflow's own scope, which every branch of the workflow reads - a value meant for one iteration of a
+multi-instance subprocess would silently overwrite what the siblings see.
+
+### An asynchronous task, and the identity of a delivery
+
 `async-task-timeout` is the horizon for a task left open by a `@TaskId` handler: the adapter extends that job's
 lock once, so complete the task within it or the job is redelivered. Such a redelivery no longer invokes the
 handler a second time: the cluster identifies a job by its KEY, which stays the same across every redelivery, and
@@ -127,17 +226,14 @@ and raises an incident once they are used up; Operate shows it, and resolving it
 retrying the job there. VanillaBP owns the transaction of a job it delivers, so the guiding message naming the
 conflict is logged by the application before the job is reported as failed.
 
-`workflow-visibility-timeout` covers the lag of the query API. Finding a workflow means searching that API, and an
-exporter feeds it asynchronously, so a workflow started moments ago is not searchable yet. Where VanillaBP knows
-this cluster holds the workflow (it dispatched the start itself, or this cluster delivered a job of that workflow),
-it keeps asking for this long instead of reporting the workflow as unknown. That is what makes "start a workflow,
-then correlate the message which lets it continue" work in one go. Raise it for a slow exporter; a workflow nobody
-started still fails immediately, so raising it costs nothing but patience in the case it was raised for.
+### When an environment variable overrules all of this
 
-The same window applies where a push of a changed aggregate has to find the scope a task runs in: that scope, too,
-is read from the query API. If it stays unknown, the adapter warns and skips the push instead of writing at the
-workflow's own scope, which every branch of the workflow reads - a value meant for one iteration of a
-multi-instance subprocess would silently overwrite what the siblings see.
+The Camunda client reads a set of `CAMUNDA_*` variables (and their legacy `ZEEBE_*` names) and applies them over
+everything the configuration above set. The adapter leaves that switched on, because it is the only way to reach a
+client option VanillaBP does not model yet. What it no longer does is stay quiet about it: after the client is
+built, the adapter compares what it configured against what the client reports and logs a WARN naming every value
+a variable changed, with the variable, the property key and both values. Credentials are never compared and never
+appear in that message.
 
 ## Boot behavior
 

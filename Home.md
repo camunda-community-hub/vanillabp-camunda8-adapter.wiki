@@ -14,6 +14,7 @@ only adds what a user of THIS adapter has to know:
 1. [Configuration](Configuration) — connecting to a cluster, all keys below `vanillabp.adapters.<id>.*`, and what your BPMN model has to look like
 1. [Deviations](Deviations) — where this adapter does not deliver what VanillaBP promises
 1. [Cluster APIs](Cluster-APIs) — every call this adapter makes against a cluster and what it is for
+1. [What a handler may assume about its thread](#what-a-handler-may-assume-about-its-thread) - how many run at once, and what blocking one costs
 1. [Which release line to use](#which-release-line-to-use) - the adapter is published once per Camunda 8 minor
 
 ## Getting started
@@ -88,6 +89,32 @@ JDBC and MongoDB setups; see
 degrade or fail, see [Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows).
 Which calls those are, and every other call this adapter makes, is listed on [Cluster APIs](Cluster-APIs) - the
 page to hand to whoever unlocks endpoints in your setup.
+
+## What a handler may assume about its thread
+
+Camunda 8 delivers work by polling job workers, and this adapter opens several of them per adapter id: one per task
+definition, one per user-task lifecycle listener, one per start event the cluster fires itself, and one per process
+whose end is reported. All of them share the execution slots of that adapter id, and that has consequences your handlers
+live with:
+
+- a `@WorkflowTask` method owns one slot for as long as it runs, from the transaction VanillaBP opens to the commit;
+- every worker of one adapter id draws from the same slots, across every workflow module that adapter serves, so
+  blocking inside a handler slows down work that has nothing to do with it;
+- with the 8.8 client a blocked slot also stops that adapter from polling at all, and the jobs then wait in the
+  broker where no client-side metric sees them. That is why the default is four slots and not one;
+- the number to size those slots against is the database connection pool, not the CPU: each running handler holds a
+  connection for the length of its transaction.
+
+The number is `vanillabp.adapters.<id>.worker-threads`, and
+[How many handlers run at once](Configuration#how-many-handlers-run-at-once) says what to set it to and what the
+virtual-thread mode changes. A job is delivered at least once, so a handler has to survive being called again
+anyway, see
+[a repeated delivery](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-repeated-delivery-does-not-run-your-handler-again).
+
+Camunda 7 answers this question differently, since its engine runs inside your application. If you move between the
+two, read the same section of the
+[Camunda 7 wiki](https://github.com/camunda-community-hub/vanillabp-camunda7-adapter/wiki/Configuration#what-a-handler-may-assume-about-its-thread)
+rather than assuming VanillaBP behaves the same everywhere.
 
 ## Which release line to use
 
