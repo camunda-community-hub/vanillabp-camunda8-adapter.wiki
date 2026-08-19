@@ -78,6 +78,17 @@ multi-instance element while deploying, which carry the missing values. What sta
 to become a collection. Nothing announced.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#multi-instance)
 
+## A client certificate cannot be sent to the cluster
+
+The Camunda Java client offers no keystore for its own gRPC or REST connection on any release line this adapter
+builds against, so a cluster which demands a client certificate is out of reach. What it does offer is the
+certificate authority its TLS certificate is verified against
+([`auth.ca-certificate-path`](Configuration#transport-security)) and the authority the certificate is checked for
+(`override-authority`), which covers a private CA and a gateway answering under another name. The keystore and
+truststore of the `auth` block belong to the token request against the identity provider rather than to the
+cluster. Nothing announced.
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#client-certificates-for-the-cluster-connection)
+
 ## Message deduplication lasts as long as the message TTL
 
 A message correlated WITH a correlation id is deduplicated engine-side, because the outbox idempotency key travels

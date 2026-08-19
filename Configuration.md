@@ -3,6 +3,7 @@
 Two things have to fit for this adapter: its properties and your BPMN model.
 
 1. [Connecting to a cluster](#connecting-to-a-cluster)
+1. [Proving who you are](#proving-who-you-are)
 1. [Several clusters side by side](#several-clusters-side-by-side)
 1. [How many handlers run at once](#how-many-handlers-run-at-once)
 1. [Timeouts and worker settings](#timeouts-and-worker-settings)
@@ -46,13 +47,133 @@ vanillabp:
       rest-address: http://localhost:8080
 ```
 
+## Proving who you are
+
+A self-managed cluster with its authentication switched on is the normal case, not the exception. Everything this
+adapter does travels that connection: the deployment at startup, the command which starts a workflow, the
+activation request of every worker and the completion of every job. An adapter which sends no credentials reaches
+such a cluster for none of it.
+
+The credentials of an adapter instance live in one block, `vanillabp.adapters.<id>.auth.*`. It has no per-module or
+per-workflow level, because a credential belongs to the connection rather than to a workflow.
+
+| Property | Scope | Default | What it decides |
+|---|---|---|---|
+| `auth.method` | adapter | detected from the keys which are set | `none`, `basic` or `oidc`. Leaving it out is fine for a configuration which names its credentials: a user name detects `basic`, a client id detects `oidc`, a SaaS adapter is `oidc` through its connection keys, and nothing at all is `none`. The adapter logs which one it picked next to the address, since an unnoticed `none` is exactly how a cluster stays unreachable without anybody being told |
+| `auth.username` | adapter | none | the user of the method `basic`, the account the cluster knows |
+| `auth.password` | adapter | none | its password |
+| `auth.client-id` | adapter | the SaaS `client-id` | the OIDC client requesting the token. In SaaS mode the connection keys already are that client, so this is only for a setup which wants another one |
+| `auth.client-secret` | adapter | the SaaS `client-secret` | the secret of that client |
+| `auth.authorization-server-url` | adapter | Camunda's SaaS login endpoint | the token endpoint of your identity provider. Required for a self-managed adapter: without it the Camunda client points at `https://login.cloud.camunda.io/oauth/token/`, which no on-premises installation ever means, so the boot fails instead of letting the request go there |
+| `auth.audience` | adapter | `zeebe.camunda.io` in SaaS mode | what the cluster expects to find in the token, `zeebe-api` in Camunda's own self-managed setups. Required for a self-managed adapter, because the token is issued for one audience and the cluster checks it |
+| `auth.scope` | adapter | none | the scopes requested with the token, where the identity provider wants them |
+| `auth.credentials-cache-path` | adapter | `${user.home}/.camunda/credentials` of the Camunda client | the file the client keeps fetched tokens in, so a restart reuses a token which is still valid. Point it at a writable path where the home directory is read-only, which is the usual container case |
+| `auth.connect-timeout` | adapter | `PT5S` of the Camunda client | how long connecting to the identity provider may take. Size it against that server rather than against the cluster, since it is a different machine and often a slower one |
+| `auth.read-timeout` | adapter | `PT5S` of the Camunda client | how long reading the token response may take, sized the same way |
+| `auth.keystore-path` | adapter | none | the keystore holding the client certificate the IDENTITY PROVIDER asks for, not the cluster (see [transport security](#transport-security)) |
+| `auth.keystore-password` | adapter | none | the password of that keystore |
+| `auth.keystore-key-password` | adapter | none | the password of the key inside it, where it differs from the keystore's |
+| `auth.truststore-path` | adapter | none | the truststore the identity provider's certificate is verified against, for a provider whose certificate the JVM does not know |
+| `auth.truststore-password` | adapter | none | the password of that truststore |
+| `auth.ca-certificate-path` | adapter | none | the certificate authority the CLUSTER's TLS certificate is verified against. Independent of the method, because a cluster may want TLS without wanting credentials |
+
+Every path is checked while the application boots: a file which is not there fails the boot naming the key, rather
+than failing much later on the first token request. On a container that catches the mount which was forgotten. Nothing about credentials reaches a log line, not even the length of
+one, so a message about them names keys and never values.
+
+### No credentials
+
+```yaml
+vanillabp:
+  adapters:
+    myengine:
+      auth:
+        method: none
+```
+
+This is what an adapter without an `auth` block does, and what every version before this one did. It works against
+a cluster started with `CAMUNDA_SECURITY_AUTHENTICATION_UNPROTECTEDAPI=true`, which is a development setting.
+
+Whether a cluster wants credentials can only be learned by asking it, so nothing about this can be checked while
+the application boots. What happens instead is that the first refused request produces one message per adapter id,
+naming the method in use and the YAML which would replace it.
+
+### A user name and a password
+
+```yaml
+vanillabp:
+  adapters:
+    myengine:
+      auth:
+        method: basic
+        username: demo
+        password: demo
+```
+
+The cluster's own basic authentication, which Camunda offers for development and for installations without an
+identity provider. It needs secondary storage on the cluster: the orchestration cluster refuses basic
+authentication without it.
+
+### An OIDC client
+
+```yaml
+vanillabp:
+  adapters:
+    myengine:
+      auth:
+        method: oidc
+        client-id: my-application
+        client-secret: ${CLIENT_SECRET}
+        authorization-server-url: https://keycloak.internal/realms/camunda/protocol/openid-connect/token
+        audience: zeebe-api
+```
+
+The Camunda client fetches the token, caches it in a file and refreshes it before it expires, so the adapter does
+no token handling of its own.
+
+A SaaS adapter is the same thing with two presets. Its `cluster-id`, `region`, `client-id` and `client-secret` keep
+working unchanged and become the OIDC client, with Camunda's login endpoint as the authorization server and
+`zeebe.camunda.io` as the audience. Everything else of the `auth` block applies to SaaS as well, which is how a
+SaaS deployment reaches the credentials cache or the timeouts.
+
+### Transport security
+
+`auth.ca-certificate-path` names the certificate authority the cluster's TLS certificate is verified against, and
+[`override-authority`](#timeouts-and-worker-settings) names the host the certificate is checked for where the
+gateway answers under a different name. Both are independent of the method.
+
+Client certificates for the CLUSTER connection are not among the methods, because the Camunda Java client cannot
+send one: on none of the supported release lines does it offer a keystore for its own gRPC or REST connection,
+neither through the builder, nor as a client property, nor as an environment variable. The keystore and truststore
+keys of the `auth` block are the ones it does have, and they belong to the request against the identity provider.
+
+### What the environment still decides
+
+The Camunda client reads `CAMUNDA_*` variables and applies them over everything the application configured, and
+this adapter keeps that switched on and [reports what it changed](#timeouts-and-worker-settings). Credentials are
+one case with a twist, and it changes the behaviour of a deployment which relied on it.
+
+`CAMUNDA_CLIENT_ID` with `CAMUNDA_CLIENT_SECRET`, and `CAMUNDA_BASIC_AUTH_USERNAME` with
+`CAMUNDA_BASIC_AUTH_PASSWORD`, make the client build a credentials provider by itself, but only while the
+application set none. Since this adapter sets one, those variables no longer decide HOW an adapter authenticates.
+Where they belong to the method the configuration named they still overrule the configured value, so
+`CAMUNDA_BASIC_AUTH_PASSWORD` still replaces the password of a `basic` adapter. What stopped is the other thing:
+an adapter configured as `none` or `basic` is no longer turned into an OIDC client by two variables in its
+environment.
+
+The one exception keeps existing deployments running. An adapter which authenticates with `none` and finds
+credentials in its environment sets no provider at all, so the client builds its own from those variables exactly
+as before. The startup line says so, and moving the values into the `auth` block is what makes the configuration
+describe the application again.
+
 ## Several clusters side by side
 
 The same type may be configured under several ids (an old and a new cluster during a migration), and they have to
 address DIFFERENT systems, otherwise VanillaBP's BPMS election would ask the same cluster twice. What "different"
 means is decided by this adapter:
 
-- **self-managed:** a different `rest-address` (respectively `grpc-address`),
+- **self-managed:** a different `rest-address` (respectively `grpc-address`), or the same address with different
+  credentials, which is how one cluster serves two applications with separate accounts,
 - **SaaS:** a different COMBINATION of `cluster-id` and `client-id`. Addressing ONE cluster with two different
   OAuth clients is a legitimate setup (separated permissions or quotas per workflow module), so the client id
   counts as a distinction,

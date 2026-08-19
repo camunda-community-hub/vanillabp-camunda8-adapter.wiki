@@ -81,6 +81,10 @@ vanillabp:
 All connection keys (self-managed and SaaS) are documented on the [Configuration](Configuration) page. An
 application whose adapter is not configured yet still boots, and a guiding warning names the exact keys to add.
 
+The snippet above sends no credentials, which reaches a cluster whose authentication is switched off. A real
+self-managed installation has it switched on, and then the adapter needs an `auth` block: see
+[Proving who you are](Configuration#proving-who-you-are).
+
 Because Camunda 8 is remote, the application also needs a **phase-two outbox**. It works out of the box on JPA /
 JDBC and MongoDB setups; see
 [Configure the transaction outbox](https://github.com/vanillabp/adapter-platform-integration/wiki/Spring-Boot-integration#configure-the-transaction-outbox).
