@@ -243,6 +243,7 @@ the most specific one wins (see
 | `async-task-max-age-action` | adapter | `report` | what this adapter does with a task VanillaBP reports as older than `vanillabp.delivery.max-task-age` allows. `report` leaves it at that message, `incident` stops renewing the lock and fails the job, so the cluster raises an incident naming the workflow aggregate and the age. See [a task nobody completes](#a-task-nobody-completes) |
 | `retry-backoff` | adapter, module, workflow, task | `PT10S` | how long the cluster waits before it hands a FAILED job out again. Without it the redelivery is immediate, so a handler failing on something which needs a moment (a locked row, a service which is restarting) burns its three retries before the cause has passed, and the incident says nothing about what really happened. Ten seconds leaves a transient cause time to clear and still lets three retries be done within half a minute. Size it against how long the dependency your handlers call needs to come back, not against the length of the handler. A job failed with no retries left carries no backoff, because there is no next attempt to delay. See [when the cluster says it is busy](#when-the-cluster-says-it-is-busy) |
 | `shutdown-grace` | adapter | `PT20S` | how long a shutdown waits for the handlers this adapter still has inside the application before the client is closed under them. Longer than an ordinary handler and below the shutdown budget of whatever runs the application, so VanillaBP is never the reason a container is killed: Spring Boot's `spring.lifecycle.timeout-per-shutdown-phase` and Kubernetes' `terminationGracePeriodSeconds` both default to 30 seconds, and raising the grace above them means raising those too. `PT0S` switches the waiting off. See [a restart while work is in flight](#a-restart-while-work-is-in-flight) |
+| `health-timeout` | adapter | `PT2S` | how long the health endpoint waits for the cluster to answer its topology request. The check runs on the thread serving the health request, and whatever polls that endpoint has a timeout of its own: Kubernetes' readiness probe defaults to one second and gives up after three failures, so a check waiting longer than the probe turns a slow cluster into a failing probe without ever reporting DOWN. Two seconds is far above the round trip to a healthy cluster and below what a probe is willing to wait. The client's own `request-timeout` is deliberately not reused: ten seconds is right for a command carrying work and wrong for a question about liveness. `PT0S` switches the check off, and the adapter then reports UNKNOWN saying so. See [what an operator gets to see](#what-an-operator-gets-to-see) |
 | `vanillabp.delivery.max-task-age` | global, workflow module, workflow, task | `P30D` | how long a task may wait for its asynchronous completion before VanillaBP reports it. Not a Camunda 8 key and written here in full for that reason: the age is the same question on every BPMS, see [an open task and how old it is](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#an-open-task-and-how-old-it-is) |
 | `poll-interval` | adapter | `PT0.1S` | how long a worker waits before asking for work again. This is the client's own default and there is no reason to change it before you have measured one |
 | `request-timeout` | adapter | `PT10S` | how long a request to the cluster may take, which for an activation request is the long-polling window. Shortening it makes things worse: measured against 8.8, a shorter window cost 5.5 times the activation requests for a worse tail, so this property exists for the case nobody has met yet |
@@ -581,6 +582,58 @@ reported about older versions, and `outfaded-versions` still applies, it just ca
 you how many workflows it leaves behind.
 
 Which cluster APIs all of this uses, and what each of them is for, is listed on [Cluster APIs](Cluster-APIs).
+
+## What an operator gets to see
+
+Everything VanillaBP measures for every BPMS is described in
+[Observability](https://github.com/vanillabp/adapter-platform-integration/wiki/Observability): the delivery
+counters, the delivery timer, the outbox and the MDC keys around every delivery. This adapter adds two things which
+only make sense for Camunda 8, and one health check.
+
+### Two meters this adapter adds
+
+They appear where your application brings Micrometer, next to the platform's own, and nothing configures them.
+
+| Meter | Type | Tags | What it answers |
+|---|---|---|---|
+| `vanillabp.camunda8.jobs.activated` | counter | `adapter`, `job.type` | how many jobs the client fetched from the cluster for this worker |
+| `vanillabp.camunda8.jobs.handled` | counter | `adapter`, `job.type` | how many of them it handed to a handler |
+| `vanillabp.camunda8.execution.slots.configured` | gauge | `adapter` | how many handlers this adapter may run at once (`worker-threads`) |
+| `vanillabp.camunda8.execution.slots.in.use` | gauge | `adapter` | how many of them are running right now |
+| `vanillabp.camunda8.jobs.waiting` | gauge | `adapter` | how many activated jobs wait for a free slot |
+
+The counters come from the client's own metrics hook, so they count what the client did before VanillaBP saw
+anything. The gap between activated and handled is the queue in front of your execution slots. The `job.type` tag is what the
+worker subscribes to, so it is the SCOPED job type wherever
+[name-clash avoidance](#keeping-workflow-modules-apart) prefixes it.
+
+The three gauges are the picture worth having open during a load test. Slots in use sitting at the configured
+number while jobs wait means the application is the bottleneck, and raising `worker-threads` is the answer.
+Slots idle while the delivery counter of the platform stays flat means the cluster has nothing for you, or the
+workers are not subscribed to what it has.
+
+The last two gauges exist only in the virtual-thread mode, where the adapter owns the bound
+(`worker-threads: virtual`). In the platform-thread mode the client owns its pool and does not report what it does
+with it, so those two are absent rather than guessed. `vanillabp.camunda8.execution.slots.configured` is there in
+both modes.
+
+### The health check
+
+The adapter contributes to the health endpoint of your platform under the name `vanillabp`, as every VanillaBP
+adapter does. What it does is ask the cluster for its topology, which is the cheapest question a Camunda 8 cluster
+answers and the same one Camunda's own Spring Boot starter asks.
+
+Three answers are possible:
+
+- **UNKNOWN** while the connection is not configured yet, or while `health-timeout` is `PT0S`. An application which
+  booted with a guiding warning about missing properties must not be reported as an outage on top of it, so this
+  does not make the endpoint unhealthy.
+- **UP** when the cluster answered, with its gateway version, the number of brokers and the number of partitions
+  next to the address.
+- **DOWN** when it did not answer within `health-timeout` or answered with an error, with the reason next to the
+  address.
+
+Every answer names the adapter id and the address, so the endpoint alone tells you which cluster is meant.
 
 ## What reaches the cluster
 
