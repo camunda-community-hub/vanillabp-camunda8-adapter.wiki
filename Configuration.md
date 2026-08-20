@@ -617,6 +617,13 @@ The last two gauges exist only in the virtual-thread mode, where the adapter own
 with it, so those two are absent rather than guessed. `vanillabp.camunda8.execution.slots.configured` is there in
 both modes.
 
+None of these five costs anything to read. The counters are incremented by the client as it works, and the gauges
+read a semaphore this adapter holds in memory, so what you collect is the value at that instant however often you
+collect it. That matters because VanillaBP promises it generally: a metric whose value would cost a query is held
+for `vanillabp.metrics.gauge-cache` instead of being measured on every collection, which is described under
+[looking is free](https://github.com/vanillabp/adapter-platform-integration/wiki/Observability#looking-is-free).
+Nothing of this adapter needs that holding today.
+
 ### The health check
 
 The adapter contributes to the health endpoint of your platform under the name `vanillabp`, as every VanillaBP
