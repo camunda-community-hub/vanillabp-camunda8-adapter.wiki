@@ -15,6 +15,7 @@ only adds what a user of THIS adapter has to know:
 1. [Deviations](Deviations) — where this adapter does not deliver what VanillaBP promises
 1. [Cluster APIs](Cluster-APIs) — every call this adapter makes against a cluster and what it is for
 1. [What a handler may assume about its thread](#what-a-handler-may-assume-about-its-thread) - how many run at once, and what blocking one costs
+1. [What a worker fetches](Configuration#what-a-worker-fetches) - which process variables reach a job, and the one case you have to widen it
 1. [What an operator gets to see](Configuration#what-an-operator-gets-to-see) - the meters this adapter adds and the health check asking the cluster
 1. [Which release line to use](#which-release-line-to-use) - the adapter is published once per Camunda 8 minor
 
