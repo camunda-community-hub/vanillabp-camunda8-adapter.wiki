@@ -241,6 +241,7 @@ the most specific one wins (see
 | `job-timeout` | adapter, module, workflow, task | `PT5M` | how long a delivered job stays locked for the worker. Longer than the worst-case runtime of the handler PLUS the queue in front of it, which is what `max-jobs-active` sizes |
 | `async-task-lock-renewal` | adapter | `PT1H` | how long the lock of a job left open by a `@TaskId` handler is extended for, and with it how often that lock is renewed. It has to sit clearly below `vanillabp.outbox.retention` (seven days), because the record of the delivery is what answers the redelivery which renews the lock, and a value which is not below it fails the boot. What an hour costs is one activation, one read of the delivery record and one lock command per open task per window, which is 0,28 per second at 1.000 open tasks and 2,8 per second at 10.000, on the same execution slots your handlers run on |
 | `async-task-max-age-action` | adapter | `report` | what this adapter does with a task VanillaBP reports as older than `vanillabp.delivery.max-task-age` allows. `report` leaves it at that message, `incident` stops renewing the lock and fails the job, so the cluster raises an incident naming the workflow aggregate and the age. See [a task nobody completes](#a-task-nobody-completes) |
+| `retry-backoff` | adapter, module, workflow, task | `PT10S` | how long the cluster waits before it hands a FAILED job out again. Without it the redelivery is immediate, so a handler failing on something which needs a moment (a locked row, a service which is restarting) burns its three retries before the cause has passed, and the incident says nothing about what really happened. Ten seconds leaves a transient cause time to clear and still lets three retries be done within half a minute. Size it against how long the dependency your handlers call needs to come back, not against the length of the handler. A job failed with no retries left carries no backoff, because there is no next attempt to delay. See [when the cluster says it is busy](#when-the-cluster-says-it-is-busy) |
 | `shutdown-grace` | adapter | `PT20S` | how long a shutdown waits for the handlers this adapter still has inside the application before the client is closed under them. Longer than an ordinary handler and below the shutdown budget of whatever runs the application, so VanillaBP is never the reason a container is killed: Spring Boot's `spring.lifecycle.timeout-per-shutdown-phase` and Kubernetes' `terminationGracePeriodSeconds` both default to 30 seconds, and raising the grace above them means raising those too. `PT0S` switches the waiting off. See [a restart while work is in flight](#a-restart-while-work-is-in-flight) |
 | `vanillabp.delivery.max-task-age` | global, workflow module, workflow, task | `P30D` | how long a task may wait for its asynchronous completion before VanillaBP reports it. Not a Camunda 8 key and written here in full for that reason: the age is the same question on every BPMS, see [an open task and how old it is](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#an-open-task-and-how-old-it-is) |
 | `poll-interval` | adapter | `PT0.1S` | how long a worker waits before asking for work again. This is the client's own default and there is no reason to change it before you have measured one |
@@ -267,6 +268,7 @@ vanillabp:
     myengine:
       type: camunda8
       job-timeout: PT5M                 # adapter level (base)
+      retry-backoff: PT10S              # adapter level (base)
       async-task-lock-renewal: PT1H     # adapter level only
       async-task-max-age-action: report # adapter level only
   workflow-modules:
@@ -283,7 +285,8 @@ vanillabp:
             assessRisk:
               adapters:
                 myengine:
-                  job-timeout: PT10S  # per task (task definition)
+                  job-timeout: PT10S    # per task (task definition)
+                  retry-backoff: PT30S  # per task, for a slow dependency
 ```
 
 **A job type has exactly one timeout.** Workers subscribe by job type, so if the SAME task definition appears with
@@ -414,6 +417,54 @@ What the grace cannot do is protect a handler from a process which is killed rat
 `SIGKILL` or a `terminationGracePeriodSeconds` which ran out, the jobs in flight stay locked and come back when
 their lock expires. That is the same outcome as a cut-off handler, only without the waiting. Size the grace so it
 fits under the runtime's own budget and the case stays rare.
+
+### When the cluster says it is busy
+
+A Camunda 8 cluster which cannot keep up rejects commands rather than queueing them. On gRPC that arrives as
+`RESOURCE_EXHAUSTED`, on REST as HTTP 503 with the same name as its title, and nothing in the Camunda client repeats
+either of them: its gRPC retry policy is off by default, and switching it on is a channel setting which does nothing
+for REST, the transport this adapter prefers. Measured against a single node, 19.433 of 20.000 commands came back
+rejected at the caller.
+
+For everything VanillaBP sends after a commit that is survivable, because the outbox repeats it. The command a job
+handler sends BACK to the cluster had nobody to repeat it, and that is the one which hurts: the completion of a task
+whose work is already committed used to escape into the client's fail path, so a busy cluster cost the job one of its
+retries. Under sustained load it walked a job into an incident although every attempt of it had succeeded.
+
+The adapter repeats those commands itself now, all four of them: the completion of a job, the BPMN error of a
+`TaskException`, the fail command and the lock renewal of an open asynchronous task. Two things bound the repetition,
+and the tighter one decides.
+
+The first is the job's remaining lock. That is the real deadline, and it is read from the job's own deadline rather
+than from the configured `job-timeout`, which says how long the lock was granted for and not how much of it is left.
+Retrying past it would hand the job to another worker while this one is still pushing.
+
+The second is a count of five attempts, with waits of 50, 80, 128, 205 and 328 milliseconds between them: exponential
+with a factor of 1.6, a tenth of jitter and a ceiling of five seconds the sequence never reaches. Those numbers are
+the client's own, taken from its activation backoff so that backoff means one thing here and not two. Keeping the
+whole sequence below half a second is the point of the small count: a waiting handler occupies one of the
+`worker-threads` execution slots, and a slot which waits delivers nothing.
+
+Once the bound is reached the adapter logs a WARN naming the job, the task and what stopped the retry, and then fails
+the job exactly the way it did before. The retry changes how hard the adapter works to avoid that ending, nothing
+about the ending itself.
+
+The list of answers the adapter treats as permanent is short: HTTP `400`, `403`, `405` and `501` with their gRPC
+equivalents `INVALID_ARGUMENT`, `PERMISSION_DENIED` and `UNIMPLEMENTED`, a task id which is not a number, and a job
+which is gone (HTTP `404`, gRPC `NOT_FOUND`). Everything else is repeated, backpressure and every other 5xx included,
+because a repetition can only cost time. The gone job is the interesting entry. A redelivery whose twin completed the
+job first is an ordinary at-least-once event which the adapter tolerates with a WARN, and hammering five commands at
+a job which no longer exists would make a storm out of it. The same list decides what the outbox repeats, so the two
+directions cannot drift apart.
+
+A shutdown ends a retry immediately. While the workflow module is going down the job is left to its lock instead of
+being failed (see [above](#a-restart-while-work-is-in-flight)), and a retry loop must not hold the drain up either.
+
+What this deliberately does not do is switch the client's gRPC retry policy on. Its configuration resource does
+resolve on a plain class path and inside a `java -jar` fat jar, but not when the client is loaded by a child class
+loader, which is exactly what a Spring Boot executable jar does. The client then logs one INFO and keeps reporting
+that the policy is enabled. Even where it resolves it would help on gRPC only, so the adapter leaves it off and
+repeats the commands it knows about instead.
 
 ### When an environment variable overrules all of this
 
