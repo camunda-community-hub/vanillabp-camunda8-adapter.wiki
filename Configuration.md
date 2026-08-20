@@ -242,7 +242,7 @@ the most specific one wins (see
 | `async-task-lock-renewal` | adapter | `PT1H` | how long the lock of a job left open by a `@TaskId` handler is extended for, and with it how often that lock is renewed. It has to sit clearly below `vanillabp.outbox.retention` (seven days), because the record of the delivery is what answers the redelivery which renews the lock, and a value which is not below it fails the boot. What an hour costs is one activation, one read of the delivery record and one lock command per open task per window, which is 0,28 per second at 1.000 open tasks and 2,8 per second at 10.000, on the same execution slots your handlers run on |
 | `async-task-max-age-action` | adapter | `report` | what this adapter does with a task VanillaBP reports as older than `vanillabp.delivery.max-task-age` allows. `report` leaves it at that message, `incident` stops renewing the lock and fails the job, so the cluster raises an incident naming the workflow aggregate and the age. See [a task nobody completes](#a-task-nobody-completes) |
 | `retry-backoff` | adapter, module, workflow, task | `PT10S` | how long the cluster waits before it hands a FAILED job out again. Without it the redelivery is immediate, so a handler failing on something which needs a moment (a locked row, a service which is restarting) burns its three retries before the cause has passed, and the incident says nothing about what really happened. Ten seconds leaves a transient cause time to clear and still lets three retries be done within half a minute. Size it against how long the dependency your handlers call needs to come back, not against the length of the handler. A job failed with no retries left carries no backoff, because there is no next attempt to delay. See [when the cluster says it is busy](#when-the-cluster-says-it-is-busy) |
-| `fetch-variables` | adapter, module, workflow, task | `derived` | which process variables a worker asks the cluster for. `derived` is the variable holding the workflow aggregate's id, the multi-instance variables of the iterations around the element, and every variable your model declares itself (mapping targets, script and decision result variables, multi-instance output collections). `all` is the complete variable scope of the process instance, which is what a Camunda 8 worker gets when it names nothing. This is not a number to size but a switch to reach for in one case: a `@TaskParam` naming something neither VanillaBP nor your model declares, typically an attribute of your workflow aggregate. Set it at the task level of that one task rather than for the installation. See [what a worker fetches](#what-a-worker-fetches) |
+| `fetch-variables` | adapter, module, workflow, task | `derived` | which process variables a worker asks the cluster for. `derived` is the variable holding the workflow aggregate's id, the multi-instance variables of the iterations around the element, and every variable a `@TaskParam` of the served tasks names. `all` is the complete variable scope of the process instance, which is what a Camunda 8 worker gets when it names nothing. This is not a number to size but a switch for one case: a handler reading a variable under a name no `@TaskParam` spells out. Set it at the task level of that one task rather than for the installation. See [what a worker fetches](#what-a-worker-fetches) |
 | `shutdown-grace` | adapter | `PT20S` | how long a shutdown waits for the handlers this adapter still has inside the application before the client is closed under them. Longer than an ordinary handler and below the shutdown budget of whatever runs the application, so VanillaBP is never the reason a container is killed: Spring Boot's `spring.lifecycle.timeout-per-shutdown-phase` and Kubernetes' `terminationGracePeriodSeconds` both default to 30 seconds, and raising the grace above them means raising those too. `PT0S` switches the waiting off. See [a restart while work is in flight](#a-restart-while-work-is-in-flight) |
 | `health-timeout` | adapter | `PT2S` | how long the health endpoint waits for the cluster to answer its topology request. The check runs on the thread serving the health request, and whatever polls that endpoint has a timeout of its own: Kubernetes' readiness probe defaults to one second and gives up after three failures, so a check waiting longer than the probe turns a slow cluster into a failing probe without ever reporting DOWN. Two seconds is far above the round trip to a healthy cluster and below what a probe is willing to wait. The client's own `request-timeout` is deliberately not reused: ten seconds is right for a command carrying work and wrong for a question about liveness. `PT0S` switches the check off, and the adapter then reports UNKNOWN saying so. See [what an operator gets to see](#what-an-operator-gets-to-see) |
 | `vanillabp.delivery.max-task-age` | global, workflow module, workflow, task | `P30D` | how long a task may wait for its asynchronous completion before VanillaBP reports it. Not a Camunda 8 key and written here in full for that reason: the age is the same question on every BPMS, see [an open task and how old it is](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#an-open-task-and-how-old-it-is) |
@@ -311,14 +311,14 @@ That is a short list, and the adapter derives it per worker from the models you 
 - the multi-instance variables of the iterations around the element the job belongs to, which the adapter injected
   into your model while deploying it. They are what `@MultiInstanceIndex`, `@MultiInstanceTotal` and
   `@MultiInstanceElement` are answered from;
-- every variable your BPMN process declares itself: the targets of its input and output mappings, the result
-  variables of its scripts and called decisions, the output collections of its multi-instance elements. VanillaBP
-  does not read those, but your `@TaskParam` may, and your model is the one place where VanillaBP can see such a
-  name. The workflow-end listener is the exception, since a `@WorkflowEnded` method cannot declare a `@TaskParam`.
+- every variable a `@TaskParam` of the methods serving that element asks for. VanillaBP reads those names off your
+  annotations while it wires your application, so the list follows your code: adding a parameter to a method is all
+  it takes for its variable to travel with the job, whether or not your BPMN model mentions the name anywhere. The
+  workflow-end listener is the exception, since a `@WorkflowEnded` method cannot declare a `@TaskParam`.
 
-What is left out is what only the aggregate sync wrote into the instance. If your aggregate has a few large
-attributes, that is the whole of what Camunda's warning is about, and it is a copy of data your method is holding
-anyway.
+What is left out is everything nobody reads - what only the aggregate sync wrote into the instance, and what your
+model declares for its own purposes. If your aggregate has a few large attributes, that is the whole of what
+Camunda's warning is about, and it is a copy of data your method is holding anyway.
 
 The list belongs to the worker rather than to one job. One worker serves a job type across all BPMN processes of a
 workflow module, so its list is the union over everything it serves, and two processes whose aggregates have
@@ -331,11 +331,11 @@ start to VanillaBP, which copies them into the aggregate it builds for you, so t
 where no workflow service serves the BPMN process at all, the id variable cannot be named, and asking for
 everything is better than asking for a list which may be missing the one name the handler needs.
 
-The escape hatch is `fetch-variables: all`, and the case it exists for is a `@TaskParam` naming something neither
-VanillaBP nor your model declares: an attribute of your workflow aggregate, or a variable written by something
-outside the application. It is not silently answered with a null. Such a parameter fails the delivery with a
-message naming the variable, the list and this property, so you get an incident instead of a handler quietly
-computing on nothing. Set the property at the task level of that one task.
+The escape hatch is `fetch-variables: all`, and a `@TaskParam` no longer needs it: the name it spells out is part
+of the derived list. What is left for it is a variable reaching a handler under a name no annotation carries,
+assembled while the delivery runs. Such a read is not silently answered with a null - it fails the delivery with a
+message naming the variable, the list and this property, so you get an incident instead of a handler computing on
+nothing. Set the property at the task level of that one task.
 
 Worth asking before you do: if the name is an attribute of your workflow aggregate, read it from the aggregate
 your method already receives. Everything VanillaBP knows about a workflow lives there, and a value read from the
