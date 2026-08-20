@@ -241,6 +241,7 @@ the most specific one wins (see
 | `job-timeout` | adapter, module, workflow, task | `PT5M` | how long a delivered job stays locked for the worker. Longer than the worst-case runtime of the handler PLUS the queue in front of it, which is what `max-jobs-active` sizes |
 | `async-task-lock-renewal` | adapter | `PT1H` | how long the lock of a job left open by a `@TaskId` handler is extended for, and with it how often that lock is renewed. It has to sit clearly below `vanillabp.outbox.retention` (seven days), because the record of the delivery is what answers the redelivery which renews the lock, and a value which is not below it fails the boot. What an hour costs is one activation, one read of the delivery record and one lock command per open task per window, which is 0,28 per second at 1.000 open tasks and 2,8 per second at 10.000, on the same execution slots your handlers run on |
 | `async-task-max-age-action` | adapter | `report` | what this adapter does with a task VanillaBP reports as older than `vanillabp.delivery.max-task-age` allows. `report` leaves it at that message, `incident` stops renewing the lock and fails the job, so the cluster raises an incident naming the workflow aggregate and the age. See [a task nobody completes](#a-task-nobody-completes) |
+| `shutdown-grace` | adapter | `PT20S` | how long a shutdown waits for the handlers this adapter still has inside the application before the client is closed under them. Longer than an ordinary handler and below the shutdown budget of whatever runs the application, so VanillaBP is never the reason a container is killed: Spring Boot's `spring.lifecycle.timeout-per-shutdown-phase` and Kubernetes' `terminationGracePeriodSeconds` both default to 30 seconds, and raising the grace above them means raising those too. `PT0S` switches the waiting off. See [a restart while work is in flight](#a-restart-while-work-is-in-flight) |
 | `vanillabp.delivery.max-task-age` | global, workflow module, workflow, task | `P30D` | how long a task may wait for its asynchronous completion before VanillaBP reports it. Not a Camunda 8 key and written here in full for that reason: the age is the same question on every BPMS, see [an open task and how old it is](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#an-open-task-and-how-old-it-is) |
 | `poll-interval` | adapter | `PT0.1S` | how long a worker waits before asking for work again. This is the client's own default and there is no reason to change it before you have measured one |
 | `request-timeout` | adapter | `PT10S` | how long a request to the cluster may take, which for an activation request is the long-polling window. Shortening it makes things worse: measured against 8.8, a shorter window cost 5.5 times the activation requests for a worse tail, so this property exists for the case nobody has met yet |
@@ -379,6 +380,40 @@ is reported to the cluster as failed. The cluster then counts the job's remainin
 and raises an incident once they are used up; Operate shows it, and resolving it means fixing the cause and
 retrying the job there. VanillaBP owns the transaction of a job it delivers, so the guiding message naming the
 conflict is logged by the application before the job is reported as failed.
+
+### A restart while work is in flight
+
+Deploying a new version means stopping an application which is working. Camunda 8 leaves what happens to that work
+to the client, and the client does very little: closing a worker returns without waiting for the jobs it already
+handed to a handler, and closing the client interrupts every running handler a few milliseconds later. An
+interrupted handler throws, and an adapter which answers every failure by failing the job would spend one of that
+job's three retries on each restart. A rolling restart across replicas could walk a job into an incident which has
+nothing to do with your business logic.
+
+So the adapter drains before it closes. When a workflow module stops, its workers are closed first, which ends the
+delivery of new jobs, and then the shutdown waits `shutdown-grace` for the handlers which are still inside your
+code. A handler which returns in that window commits and completes its job as if nothing had happened, and the
+usual case is that a shutdown pays a few hundred milliseconds and nothing is left behind. A module with nothing in
+flight is not waited for at all.
+
+What is still running when the grace period passes is named in the log, one line per job, carrying the job key and
+the task. Those handlers are then interrupted by the closing client, and this is where the second half of the rule
+applies: **while the module is shutting down, a failing delivery is not reported to the cluster as a job failure.**
+The rule is the adapter's state and never the kind of exception, because a handler interrupted by the shutdown
+throws like any other one. Such a job simply keeps its lock. The cluster hands it out again once the lock expires,
+with its retries untouched, and VanillaBP answers that redelivery from its delivery record: work which was already
+committed is not repeated, and work which was not reaches your handler once more. Each of those jobs is logged at
+INFO with its key, because a job left behind by a restart is a normal event and should still be a visible one.
+
+All four kinds of worker follow it. A service task, a user-task lifecycle listener, a start event the cluster fires
+itself and the end of a workflow are treated the same way, which matters most for the listener: it fails with no
+retries left, so before this rule a restart during a notification produced an incident for something nobody did
+wrong.
+
+What the grace cannot do is protect a handler from a process which is killed rather than asked to stop. After a
+`SIGKILL` or a `terminationGracePeriodSeconds` which ran out, the jobs in flight stay locked and come back when
+their lock expires. That is the same outcome as a cut-off handler, only without the waiting. Size the grace so it
+fits under the runtime's own budget and the case stays rare.
 
 ### When an environment variable overrules all of this
 
