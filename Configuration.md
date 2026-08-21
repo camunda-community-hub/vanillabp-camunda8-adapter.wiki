@@ -616,6 +616,30 @@ vanillabp:
 The warning is then gone (a DEBUG line remains). This is an acknowledgement, not a log-level setting: with a wrong
 one, two workflow modules address the very same processes and jobs and nothing says so any more.
 
+### Two adapter ids on one cluster
+
+Migrating a workflow module from tenants to prefixes means running both scopes side by side for a while: two
+adapter ids of type `camunda8`, one cluster, differing only in `name-clash-avoidance`, the new one first in
+`vanillabp.prioritized-adapters`. New workflows start in the new scope, and the ones which are still running have to
+keep being served by the old one.
+
+What tells the two apart is the scope a workflow was deployed under, the tenant respectively the prefixed process
+id. It is not the key of a task: job keys, user-task keys and process-instance keys are unique per CLUSTER, so the
+adapter of the new scope can address a task of the old one, and a credential which may use both tenants (a
+migration has one) is not stopped by the cluster either. VanillaBP therefore compares the scope before an adapter
+claims a workflow or a task, which is what keeps a message for an old workflow from being published under the new
+name where nobody waits for it.
+
+Two consequences for such a setup:
+
+- **the cluster needs secondary storage.** Mapping a task key to its scope is a query-API question, and without an
+  answer the two ids are indistinguishable. An application configuring them on a cluster without it does not boot,
+  and the message says so. One Camunda 8 adapter is not affected and keeps working without the query API,
+- **it costs one query-API read per election of a task**, and only where a second id shares the cluster. An
+  application with one Camunda 8 adapter pays nothing.
+
+Where each adapter id has a cluster of its own, none of this applies: keys cannot be confused across clusters.
+
 ## The BPMN model for Camunda 8
 
 Model with the [Camunda Modeler](https://camunda.com/download/modeler/) (Camunda 8 / *Cloud* diagrams) or
