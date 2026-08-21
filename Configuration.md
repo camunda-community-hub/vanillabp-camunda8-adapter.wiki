@@ -243,7 +243,7 @@ the most specific one wins (see
 | `async-task-max-age-action` | adapter | `report` | what this adapter does with a task VanillaBP reports as older than `vanillabp.delivery.max-task-age` allows. `report` leaves it at that message, `incident` stops renewing the lock and fails the job, so the cluster raises an incident naming the workflow aggregate and the age. See [a task nobody completes](#a-task-nobody-completes) |
 | `retry-backoff` | adapter, module, workflow, task | `PT10S` | how long the cluster waits before it hands a FAILED job out again. Without it the redelivery is immediate, so a handler failing on something which needs a moment (a locked row, a service which is restarting) burns its three retries before the cause has passed, and the incident says nothing about what really happened. Ten seconds leaves a transient cause time to clear and still lets three retries be done within half a minute. Size it against how long the dependency your handlers call needs to come back, not against the length of the handler. A job failed with no retries left carries no backoff, because there is no next attempt to delay. See [when the cluster says it is busy](#when-the-cluster-says-it-is-busy) |
 | `fetch-variables` | adapter, module, workflow, task | `derived` | which process variables a worker asks the cluster for. `derived` is the variable holding the workflow aggregate's id, the multi-instance variables of the iterations around the element, and every variable a `@TaskParam` of the served tasks names. `all` is the complete variable scope of the process instance, which is what a Camunda 8 worker gets when it names nothing. This is not a number to size but a switch for one case: a handler reading a variable under a name no `@TaskParam` spells out. Set it at the task level of that one task rather than for the installation. See [what a worker fetches](#what-a-worker-fetches) |
-| `shutdown-grace` | adapter | `PT20S` | how long a shutdown waits for the handlers this adapter still has inside the application before the client is closed under them. Longer than an ordinary handler and below the shutdown budget of whatever runs the application, so VanillaBP is never the reason a container is killed: Spring Boot's `spring.lifecycle.timeout-per-shutdown-phase` and Kubernetes' `terminationGracePeriodSeconds` both default to 30 seconds, and raising the grace above them means raising those too. `PT0S` switches the waiting off. See [a restart while work is in flight](#a-restart-while-work-is-in-flight) |
+| `shutdown-grace` | adapter | `PT20S` | how long a shutdown waits before the client is closed: for the handlers this adapter still has inside the application, and for its workers to be released by the cluster, which can take up to `request-timeout` and is what keeps the next start from waiting for a lock (see [after a restart](#what-a-restart-costs-the-application-which-starts-next)). Longer than an ordinary handler and below the shutdown budget of whatever runs the application, so VanillaBP is never the reason a container is killed: Spring Boot's `spring.lifecycle.timeout-per-shutdown-phase` and Kubernetes' `terminationGracePeriodSeconds` both default to 30 seconds, and raising the grace above them means raising those too. `PT0S` switches the waiting off. See [a restart while work is in flight](#a-restart-while-work-is-in-flight) |
 | `health-timeout` | adapter | `PT2S` | how long the health endpoint waits for the cluster to answer its topology request. The check runs on the thread serving the health request, and whatever polls that endpoint has a timeout of its own: Kubernetes' readiness probe defaults to one second and gives up after three failures, so a check waiting longer than the probe turns a slow cluster into a failing probe without ever reporting DOWN. Two seconds is far above the round trip to a healthy cluster and below what a probe is willing to wait. The client's own `request-timeout` is deliberately not reused: ten seconds is right for a command carrying work and wrong for a question about liveness. `PT0S` switches the check off, and the adapter then reports UNKNOWN saying so. See [what an operator gets to see](#what-an-operator-gets-to-see) |
 | `vanillabp.delivery.max-task-age` | global, workflow module, workflow, task | `P30D` | how long a task may wait for its asynchronous completion before VanillaBP reports it. Not a Camunda 8 key and written here in full for that reason: the age is the same question on every BPMS, see [an open task and how old it is](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#an-open-task-and-how-old-it-is) |
 | `poll-interval` | adapter | `PT0.1S` | how long a worker waits before asking for work again. This is the client's own default and there is no reason to change it before you have measured one |
@@ -468,6 +468,36 @@ What the grace cannot do is protect a handler from a process which is killed rat
 `SIGKILL` or a `terminationGracePeriodSeconds` which ran out, the jobs in flight stay locked and come back when
 their lock expires. That is the same outcome as a cut-off handler, only without the waiting. Size the grace so it
 fits under the runtime's own budget and the case stays rare.
+
+### What a restart costs the application which starts next
+
+A worker asks the cluster for work with a long poll, and that request waits at the cluster until work turns up or
+`request-timeout` (ten seconds) passes. Closing the worker does not cancel it, and neither does closing the client:
+the request stays where it is. A job created while it is still there is handed to it, counts as activated, and
+nobody answers it, so the worker of the application which is running by then sees that job only once `job-timeout`
+expired. Measured against `camunda/camunda:8.9.16` with the plain Camunda client, one application closed and the
+next one starting seven seconds later, the first job took the full lock in all twenty runs (20027 to 21559 ms at a
+lock of `PT20S`); with twelve seconds between them, which is beyond the request window, it took twenty
+milliseconds.
+
+This is the REST transport, which is what `prefer-rest-over-grpc` defaults to. The same scenario over gRPC, and
+the same scenario over REST with `stream-enabled: true`, deliver in milliseconds without anything being waited
+for.
+
+That is why the shutdown of a workflow module also waits for its workers to be released before the client goes
+down, inside the same `shutdown-grace`. A restart pays up to the remainder of the request window for it, eight
+seconds in those runs, and the application which starts next gets its first job right away. Two consequences worth
+knowing:
+
+- an ordinary restart takes a few seconds longer than it did, which is the price of the job. `shutdown-grace` keeps
+  it bounded, and `PT0S` waives both this wait and the handler drain,
+- a process which is killed rather than asked to stop cannot pay it. After a `SIGKILL` the request stays at the
+  cluster, and a workflow started within the next ten seconds waits for its lock. Where restarts are fast and
+  frequent, a shorter `job-timeout` for the affected tasks bounds what that costs, and `stream-enabled: true` or
+  `prefer-rest-over-grpc: false` avoids the case altogether, at the price of what those two decide otherwise.
+
+None of this is lost work. The job keeps its retries and reaches the handler the ordinary way, only later, and
+whether the work runs a second time is what VanillaBP's delivery record answers.
 
 ### When the cluster says it is busy
 
