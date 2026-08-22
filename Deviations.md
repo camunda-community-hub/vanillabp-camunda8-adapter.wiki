@@ -2,7 +2,7 @@
 
 Where this adapter does not deliver what VanillaBP's platform-wide contract promises. Each entry names the gap and,
 where there is one, what will close it. The full explanation lives in the adapter's
-[`README.md`](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md), which is
+[`README.md`](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md), which is
 linked per entry.
 
 Everything not listed here works as the [VanillaBP wiki](https://github.com/vanillabp/adapter-platform-integration/wiki)
@@ -12,7 +12,7 @@ like in VanillaBP.
 ## A cluster without secondary storage cannot be asked about workflows
 
 Finding a workflow by its aggregate's ID is a query-API search, and a cluster without secondary storage has no
-query API. Four things depend on it, and each degrades differently:
+query API. Five things depend on it, and each degrades differently:
 
 - **the awareness probe** answers optimistically with a one-time WARN, which is fine while Camunda 8 is the only
   BPMS and unsafe in a [migration setup](https://github.com/vanillabp/adapter-platform-integration/wiki/BPMS-migration),
@@ -22,12 +22,17 @@ query API. Four things depend on it, and each degrades differently:
 - **version boundaries naming a `zeebe:versionTag`** match nothing, reported once. Boundaries made of numbers keep
   working;
 - **the viewer** reports the definitions this application version deployed plus a `null` element history, the
-  SPI's documented "not supported by the underlying BPMS".
+  SPI's documented "not supported by the underlying BPMS";
+- **two adapter ids on ONE cluster** do not boot at all, which is the one case that does not degrade quietly. Keys
+  are unique per cluster, so telling the two scopes apart is a query-API question, and the startup says so naming
+  both ids. This is the setup a migration from tenants to prefixes uses, see
+  [Two adapter ids on one cluster](Configuration#two-adapter-ids-on-one-cluster). A single Camunda 8 adapter id is
+  not affected.
 
-Configure secondary storage for the cluster and all four work. Which calls search and which do not is listed on
+Configure secondary storage for the cluster and all five work. Which calls search and which do not is listed on
 [Cluster APIs](Cluster-APIs); the one which surprises people is message correlation, where publishing the message
 needs no search but locating the workflow before it does.
-[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#what-needs-secondary-storage)
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#what-needs-secondary-storage)
 
 ## An operation on a workflow this node never touched may not find it
 
@@ -38,21 +43,21 @@ correlate the message which lets it continue" (window:
 nodes without a shared adapter cache: an operation reaching a node which neither started the workflow nor received
 a delivery for it has no such knowledge and fails with `WorkflowNotFoundException` while the cluster catches up.
 Retrying the business operation works, and so does providing a shared `WorkflowAdapterCache`.
-[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#eventual-consistency-of-the-query-api)
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#eventual-consistency-of-the-query-api)
 
 ## `cancelUserTask` is not supported
 
 No Camunda 8 cluster up to 8.9 offers a command to cancel a Camunda-managed user task by BPMN error, so the
 operation throws a guiding error naming your release line rather than pretending to work. The task listeners it
 needs arrive with 8.10, so support for it can only ever come on a line built against 8.10 or later.
-[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#cancel-user-task)
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#cancel-user-task)
 
 ## `@TaskEvent CANCELED` is not delivered for service tasks
 
 An open asynchronous task whose activity is canceled (interrupting boundary event, instance termination) notifies
 nobody, because Zeebe does not tell workers about canceled jobs. The `canceling` event type it needs landed in
 8.10.0-alpha2, so this can only ever work on a line built against 8.10 or later.
-[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#task-cancellation-is-not-reported)
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#task-cancellation-is-not-reported)
 
 ## A cancelled workflow reports no end
 
@@ -60,14 +65,14 @@ nobody, because Zeebe does not tell workers about canceled jobs. The `canceling`
 completes, and a cancelled one is removed without them, so the kind `TERMINATED` never arrives. This waits on the
 same event type from 8.10 and therefore on a line built against it. That the notification does not name the end
 event reached is structural, since the listener sits on the process element rather than on the end event.
-[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#the-end-of-a-workflow)
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#the-end-of-a-workflow)
 
 ## Conditional events do not exist
 
 Camunda 8 has no conditional start, catch or boundary events, and a model carrying one is rejected while deploying.
 Pushing a changed aggregate is still useful, since the cluster evaluates a gateway behind the current element
 against the values it was given. Nothing announced.
-[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#conditional-events)
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#conditional-events)
 
 ## Multi-instance has no loop cardinality
 
@@ -76,7 +81,7 @@ of instances nor, to a nested task, the iteration of the element around it. `@Mu
 `@MultiInstanceIndex` and `@MultiInstanceTotal` work nevertheless: the adapter adds input mappings per
 multi-instance element while deploying, which carry the missing values. What stays is the model: a cardinality has
 to become a collection. Nothing announced.
-[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#multi-instance)
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#multi-instance)
 
 ## A client certificate cannot be sent to the cluster
 
@@ -87,7 +92,7 @@ certificate authority its TLS certificate is verified against
 (`override-authority`), which covers a private CA and a gateway answering under another name. The keystore and
 truststore of the `auth` block belong to the token request against the identity provider rather than to the
 cluster. Nothing announced.
-[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#client-certificates-for-the-cluster-connection)
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#client-certificates-for-the-cluster-connection)
 
 ## Message deduplication lasts as long as the message TTL
 
@@ -95,4 +100,4 @@ A message correlated WITH a correlation id is deduplicated engine-side, because 
 as the Zeebe message id, and only for as long as the cluster buffers the message. A redelivery after the TTL could
 correlate a second time. That is the uniqueness window of the engine's own mechanism, not something the adapter
 can widen.
-[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#message-deduplication-lasts-for-the-message-ttl)
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#message-deduplication-lasts-for-the-message-ttl)
