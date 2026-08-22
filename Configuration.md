@@ -480,9 +480,23 @@ next one starting seven seconds later, the first job took the full lock in all t
 lock of `PT20S`); with twelve seconds between them, which is beyond the request window, it took twenty
 milliseconds.
 
-This is the REST transport, which is what `prefer-rest-over-grpc` defaults to. The same scenario over gRPC, and
-the same scenario over REST with `stream-enabled: true`, deliver in milliseconds without anything being waited
-for.
+This is the REST transport, which is what `prefer-rest-over-grpc` defaults to. Over gRPC the same scenario delivers
+in milliseconds, because closing the client cancels the request: the cluster's gauge
+`zeebe_long_polling_queued_current{protocol="grpc"}` drops to zero the moment the client goes down, while the same
+gauge with `protocol="rest"` stays at one until the request window is over.
+
+`stream-enabled: true` also delivers in milliseconds, but for a different reason, and the difference matters when
+reading a log. Streaming does not release the request either. The orphan stays parked and keeps being counted; the
+job is simply pushed to a registered stream before the parked request can claim it. Measured with streaming on the
+worker which goes away and a plain poll on the one which survives, the job was swallowed all the same and arrived
+after 20.1 seconds. With streaming on the surviving worker it arrived at once, orphan and all. So streaming hides
+the case as long as some worker of that job type has a stream open, which for a restarting application is the
+ordinary situation.
+
+The same gauge is the way to tell this state apart from a slow cluster: a job type whose
+`zeebe_long_polling_queued_current` is higher than the number of workers you have open has a request parked for a
+client which is gone. It disappears within `request-timeout`, so a scrape interval of fifteen seconds or more will
+usually miss it.
 
 That is why the shutdown of a workflow module also waits for its workers to be released before the client goes
 down, inside the same `shutdown-grace`. A restart pays up to the remainder of the request window for it, eight
@@ -493,8 +507,10 @@ knowing:
   it bounded, and `PT0S` waives both this wait and the handler drain,
 - a process which is killed rather than asked to stop cannot pay it. After a `SIGKILL` the request stays at the
   cluster, and a workflow started within the next ten seconds waits for its lock. Where restarts are fast and
-  frequent, a shorter `job-timeout` for the affected tasks bounds what that costs, and `stream-enabled: true` or
-  `prefer-rest-over-grpc: false` avoids the case altogether, at the price of what those two decide otherwise.
+  frequent, a shorter `job-timeout` for the affected tasks bounds what that costs. `prefer-rest-over-grpc: false`
+  removes the case, `stream-enabled: true` keeps it from being felt, and both come at the price of what they decide
+  otherwise: gRPC is not the transport the Camunda client recommends, and streaming wraps the execution slots in a
+  second limit of `max-jobs-active`.
 
 None of this is lost work. The job keeps its retries and reaches the handler the ordinary way, only later, and
 whether the work runs a second time is what VanillaBP's delivery record answers.
