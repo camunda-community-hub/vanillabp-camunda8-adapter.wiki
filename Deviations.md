@@ -101,3 +101,13 @@ as the Zeebe message id, and only for as long as the cluster buffers the message
 correlate a second time. That is the uniqueness window of the engine's own mechanism, not something the adapter
 can widen.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#message-deduplication-lasts-for-the-message-ttl)
+
+## A native image decodes gzip and deflate only
+
+Apache HttpClient 5, which the adapter talks REST through, can decode zstd and brotli responses where those
+libraries are on the classpath. In a native image they are not, and the adapter takes both decoders out of the image
+deliberately: the absent libraries end the image build, because a native build resolves every type a reachable
+method names. Adding `zstd-jni` or `brotli4j` to the application does not bring them back. Camunda serves its REST
+API gzip-compressed, and the client asks the cluster for what it can decode, so this shows up as a slightly larger
+response body and nothing else. On the JVM nothing changes.
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#native-images)

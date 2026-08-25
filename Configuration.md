@@ -11,6 +11,7 @@ Two things have to fit for this adapter: its properties and your BPMN model.
 1. [Keeping workflow modules apart](#keeping-workflow-modules-apart)
 1. [The BPMN model for Camunda 8](#the-bpmn-model-for-camunda-8)
 1. [What reaches the cluster](#what-reaches-the-cluster)
+1. [Native images](#native-images)
 
 ## Connecting to a cluster
 
@@ -799,3 +800,29 @@ the aggregate's ID attribute. Camunda 8 has no business key, so that variable is
 again, and it is always written as a string. Worth knowing when you search for instances yourself: the cluster
 stores variables as JSON and compares against that JSON, so `{"name":"id","value":"\"4711\""}` finds the instance
 and `"4711"` without the quotes finds nothing.
+
+## Native images
+
+The Quarkus extension builds into a native image, and there is nothing to configure for it:
+
+```bash
+mvn package -Dquarkus.native.enabled=true -Dquarkus.native.container-build=true
+```
+
+The extension registers what the deployment needs in an image: the BPMN parser's message bundles and schemas, the
+gRPC providers behind the service loader, and the types Jackson builds the cluster's answers from. Each of those was
+a stack trace at the first boot of an application until somebody named it, so the adapter's pipeline does not stop at
+a successful image build - it runs the binary against a real cluster on every push. Measured on 2026-08-25 against
+the 8.9 line: Mandrel 25.0.4 produced a 101 MB binary in one and a half minutes on twelve cores.
+
+Configuration is read when the binary runs, not when it is built. Everything under `vanillabp.*` reaches the
+running binary - as a system property, as an environment variable, and out of a profile section of a configuration
+file inside the image, with `-Dquarkus.profile=<name>` on the binary. What stays fixed is Quarkus' own build-time
+configuration, which is why Quarkus warns when the profile of the run differs from the profile the image was built
+with: *the profile 'prod' used to build the native image is different from the runtime profile*. So one image serves
+several clusters or tenants, and only a profile which changes what Quarkus decides while building - a datasource
+kind, an extension - needs an image of its own.
+
+One thing an image cannot do is documented as a
+[deviation](Deviations#a-native-image-decodes-gzip-and-deflate-only): the HTTP client's optional compression
+libraries are not part of it.
