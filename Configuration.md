@@ -680,7 +680,7 @@ expects of the model:
 | Element | What names the task definition | Notes |
 |---|---|---|
 | service, send, business-rule and script task | the **`zeebe:taskDefinition` type** | set *Task definition → Type* to the `@WorkflowTask` method's task definition, which defaults to the method name |
-| user task | the **EXTERNAL form reference** of a Camunda-managed user task (`zeebe:userTask`) | the version-1 convention; the adapter adds the lifecycle listeners itself |
+| user task | the **EXTERNAL form reference** of a Camunda-managed user task (`zeebe:userTask`) | the convention of VanillaBP 1 since its release 1.7.0, which is where the external reference replaced the older `formKey` of a job-worker user task; the adapter adds the lifecycle listeners itself, and it warns at deployment about a user task still modelled the older way, which it does not serve |
 | message catch event, message boundary event, receive task | the message name | **no `zeebe:subscription` correlation key has to be modelled**, see below |
 | message start event | the message name | `startWorkflowByMessage` publishes with an empty correlation key |
 
