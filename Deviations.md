@@ -96,10 +96,13 @@ cluster. Nothing announced.
 
 ## Message deduplication lasts as long as the message TTL
 
-A message correlated WITH a correlation id is deduplicated engine-side, because the outbox idempotency key travels
-as the Zeebe message id, and only for as long as the cluster buffers the message. A redelivery after the TTL could
-correlate a second time. That is the uniqueness window of the engine's own mechanism, not something the adapter
-can widen.
+A message correlated WITH a correlation id is deduplicated engine-side, because a message id derived from the same
+values as the outbox' idempotency key travels to the cluster, and only for as long as the cluster buffers the
+message. A redelivery after the TTL could correlate a second time. That is the uniqueness window of the engine's own
+mechanism, not something the adapter can widen. It is also the LONGER of the two nets: the platform's outbox
+deduplicates only what is still waiting for its dispatch, so a second legitimate correlation of the same message
+name and correlation id for one aggregate is refused by the cluster for the TTL — one hour by default — and varying
+the correlation id per round or element is the only way around it.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#message-deduplication-lasts-for-the-message-ttl)
 
 ## A native image decodes gzip and deflate only
