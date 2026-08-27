@@ -97,12 +97,21 @@ cluster. Nothing announced.
 ## Message deduplication lasts as long as the message TTL
 
 A message correlated WITH a correlation id is deduplicated engine-side, because a message id derived from the same
-values as the outbox' idempotency key travels to the cluster, and only for as long as the cluster buffers the
-message. A redelivery after the TTL could correlate a second time. That is the uniqueness window of the engine's own
+values as the outbox' idempotency key travels to the cluster, and only for as long as the cluster keeps the message.
+A redelivery after the TTL could correlate a second time. That is the uniqueness window of the engine's own
 mechanism, not something the adapter can widen. It is also the LONGER of the two nets: the platform's outbox
 deduplicates only what is still waiting for its dispatch, so a second legitimate correlation of the same message
-name and correlation id for one aggregate is refused by the cluster for the TTL — one hour by default — and varying
-the correlation id per round or element is the only way around it.
+name and correlation id for one aggregate is refused by the cluster for the TTL — one hour unless you set
+`message-time-to-live`.
+
+What the derived message id DOES tell apart are separate activations of a BPMN element: the elements of a
+multi-instance activity carry their own, so their correlations are separate messages for the cluster as well. What
+is left is a scope repeating within ONE activation, or a correlation planned outside any — a REST endpoint — and
+there varying the correlation id per round is the way around it.
+
+Shortening the TTL is not. The cluster forgets an expired message id on a sweep of its own rather than at the moment
+it expires: measured against `camunda/camunda:8.9.16` on 2026-08-27, a two-second TTL was still deduplicating five
+seconds later and forgotten after 75.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#message-deduplication-lasts-for-the-message-ttl)
 
 ## A native image decodes gzip and deflate only
