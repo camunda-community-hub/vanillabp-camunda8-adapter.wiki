@@ -53,7 +53,7 @@ vanillabp:
 A self-managed cluster with its authentication switched on is the normal case, not the exception. Everything this
 adapter does travels that connection: the deployment at startup, the command which starts a workflow, the
 activation request of every worker and the completion of every job. An adapter which sends no credentials reaches
-such a cluster for none of it.
+such a cluster for none of it. [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#10-authentication-belongs-to-the-connection-not-to-a-workflow)
 
 The credentials of an adapter instance live in one block, `vanillabp.adapters.<id>.auth.*`. It has no per-module or
 per-workflow level, because a credential belongs to the connection rather than to a workflow.
@@ -303,7 +303,7 @@ A Camunda 8 worker which names no variables receives the complete variable scope
 every single job. Camunda advises against that in plain words, and warns that the scope can be tens of variables
 of arbitrary size. VanillaBP is in a better position than a plain client user: your workflow aggregate is the
 source of truth, your `@WorkflowTask` method is handed that aggregate out of your own database, and the job
-therefore has to carry only what the ADAPTER reads out of it.
+therefore has to carry only what the ADAPTER reads out of it. [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#8-a-worker-fetches-only-the-variables-somebody-actually-reads)
 
 That is a short list, and the adapter derives it per worker from the models you deployed:
 
@@ -443,7 +443,7 @@ to the client, and the client does very little: closing a worker returns without
 handed to a handler, and closing the client interrupts every running handler a few milliseconds later. An
 interrupted handler throws, and an adapter which answers every failure by failing the job would spend one of that
 job's three retries on each restart. A rolling restart across replicas could walk a job into an incident which has
-nothing to do with your business logic.
+nothing to do with your business logic. [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#6-a-restart-waits-for-the-cluster-to-let-go-of-the-workers)
 
 So the adapter drains before it closes. When a workflow module stops, its workers are closed first, which ends the
 delivery of new jobs, and then the shutdown waits `shutdown-grace` for the handlers which are still inside your
@@ -522,7 +522,7 @@ A Camunda 8 cluster which cannot keep up rejects commands rather than queueing t
 `RESOURCE_EXHAUSTED`, on REST as HTTP 503 with the same name as its title, and nothing in the Camunda client repeats
 either of them: its gRPC retry policy is off by default, and switching it on is a channel setting which does nothing
 for REST, the transport this adapter prefers. Measured against a single node, 19.433 of 20.000 commands came back
-rejected at the caller.
+rejected at the caller. [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#9-what-a-job-command-may-repeat-and-how-long-it-may-keep-trying)
 
 For everything VanillaBP sends after a commit that is survivable, because the outbox repeats it. The command a job
 handler sends BACK to the cluster had nobody to repeat it, and that is the one which hurts: the completion of a task
@@ -591,7 +591,7 @@ unconfigured adapter at runtime keeps a guiding failure message as a backstop.
 
 On startup the BPMN resources of each workflow module are deployed in a single deploy command per module. Which
 scope they land in is decided by the
-[name-clash-avoidance mode](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-modules#how-name-clashes-are-avoided):
+[name-clash-avoidance mode](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-modules#how-name-clashes-are-avoided) [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#2-workflow-modules-are-kept-apart-by-scoping-the-identifiers):
 
 | Mode | Deployment | Job workers |
 |---|---|---|
@@ -651,7 +651,7 @@ one, two workflow modules address the very same processes and jobs and nothing s
 Migrating a workflow module from tenants to prefixes means running both scopes side by side for a while: two
 adapter ids of type `camunda8`, one cluster, differing only in `name-clash-avoidance`, the new one first in
 `vanillabp.prioritized-adapters`. New workflows start in the new scope, and the ones which are still running have to
-keep being served by the old one.
+keep being served by the old one. [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#3-a-cluster-key-never-says-which-scope-it-belongs-to)
 
 What tells the two apart is the scope a workflow was deployed under, the tenant respectively the prefixed process
 id. It is not the key of a task: job keys, user-task keys and process-instance keys are unique per CLUSTER, so the
@@ -675,7 +675,7 @@ Where each adapter id has a cluster of its own, none of this applies: keys canno
 Model with the [Camunda Modeler](https://camunda.com/download/modeler/) (Camunda 8 / *Cloud* diagrams) or
 [Camunda Web Modeler](https://camunda.io). The BPMN elements Camunda 8 supports are documented in the
 [Camunda 8 BPMN reference](https://docs.camunda.io/docs/components/modeler/bpmn/bpmn-coverage/). What VanillaBP
-expects of the model:
+expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#5-the-deployed-model-is-rewritten-so-the-cluster-can-do-what-an-embedded-engine-does-for-free):
 
 | Element | What names the task definition | Notes |
 |---|---|---|
@@ -709,7 +709,7 @@ The [startup check of older versions](https://github.com/vanillabp/adapter-platf
 asks the cluster which versions of a process it holds, reads the model of each older one
 and counts the workflows still running on it. All three go through the query API, so they
 need a cluster WITH secondary storage - the same condition as version tags and the
-awareness probe.
+awareness probe. [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#13-a-start-asks-the-cluster-for-numbers-and-asks-as-many-of-them-on-the-last-day-as-on-the-first)
 
 Without it the adapter says so once per process and the check stays off: nothing is
 reported about older versions, and `outfaded-versions` still applies, it just cannot tell
@@ -780,7 +780,7 @@ Every answer names the adapter id and the address, so the endpoint alone tells y
 
 A FEEL expression can only see what VanillaBP pushed as a process variable, so the default of this adapter is that
 **everything is shared** unless you exclude it with `@NoSyncWithBPMS` (see
-[workflow aggregates](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#fine-grained-control-over-attributes-synchronized-to-the-bpms)).
+[workflow aggregates](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#fine-grained-control-over-attributes-synchronized-to-the-bpms)). [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#1-a-command-carries-the-shared-aggregate-values-and-the-aggregate-id-variable-nothing-else)
 
 The shared attributes are pushed whenever the adapter talks to the cluster on behalf of a workflow: starting a
 workflow (also by message), **completing a job at the end of a `@WorkflowTask` method** (a `TaskException` becoming

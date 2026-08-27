@@ -105,7 +105,7 @@ page to hand to whoever unlocks endpoints in your setup.
 Camunda 8 delivers work by polling job workers, and this adapter opens several of them per adapter id: one per task
 definition, one per user-task lifecycle listener, one per start event the cluster fires itself, and one per process
 whose end is reported. All of them share the execution slots of that adapter id, and that has consequences your handlers
-live with:
+live with [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#7-the-adapter-chooses-how-many-handlers-run-at-once):
 
 - a `@WorkflowTask` method owns one slot for as long as it runs, from the transaction VanillaBP opens to the commit;
 - every worker of one adapter id draws from the same slots, across every workflow module that adapter serves, so
@@ -129,7 +129,7 @@ rather than assuming VanillaBP behaves the same everywhere.
 ## Which release line to use
 
 The adapter is published once per Camunda 8 minor, and the minor is part of the version. Take the line whose
-client pin is at or below your cluster's minor:
+client pin is at or below your cluster's minor [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#11-the-client-an-artifact-was-built-against-is-the-minimum-cluster-version):
 
 | Your cluster | Version to use | Client it is built against | Cluster the tests ran against |
 |---|---|---|---|
