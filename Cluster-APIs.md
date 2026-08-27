@@ -52,6 +52,13 @@ Everything here runs in phase two, dispatched by the transaction outbox after yo
 The existence checks change nothing in the workflow. The user-task one is an update carrying only the action
 `io.vanillabp:probe`, which does fire task listeners a modeller attached to updating.
 
+They are not entirely without effect either, and the effect is deliberate: asking whether a job is still there is an
+update of its timeout, so the probe RENEWS that job's lock. The cluster then waits the full lock window again before
+handing the job to another worker. That is harmless for what the probe is used for - the caller is about to complete
+or cancel exactly this task - and it is what the adapter would have to do for an asynchronous task anyway. What it
+means for an operator reading the cluster: a job whose lock keeps moving is not necessarily being worked on, it may
+be a job somebody keeps asking about.
+
 ## What goes through the search API
 
 These need a cluster WITH secondary storage. Without it each of them degrades in its own way, described in
