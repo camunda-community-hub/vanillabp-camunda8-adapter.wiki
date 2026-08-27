@@ -21,6 +21,10 @@ only adds what a user of THIS adapter has to know:
 
 ## Getting started
 
+The adapter's version names a release line and the Camunda 8 minor it was built against, and it carries no patch
+digit here: take the newest patch of the line your cluster asks for, see
+[which release line to use](#which-release-line-to-use). The same goes for the VanillaBP artifacts below.
+
 ### Spring Boot
 
 One dependency; it transitively pulls in the platform-neutral adapter core and the VanillaBP Spring Boot
@@ -30,7 +34,7 @@ integration:
 <dependency>
   <groupId>org.camunda.community.vanillabp</groupId>
   <artifactId>camunda8-adapter-spring-boot</artifactId>
-  <version>2.0.0-SNAPSHOT</version>
+  <version>2.0-8.9</version>
 </dependency>
 ```
 
@@ -42,12 +46,12 @@ Both VanillaBP and the adapter are Quarkus extensions, so both have to be added 
 <dependency>
   <groupId>io.vanillabp</groupId>
   <artifactId>vanillabp-quarkus-integration</artifactId>
-  <version>2.0.0-SNAPSHOT</version>
+  <version>2.0</version>
 </dependency>
 <dependency>
   <groupId>org.camunda.community.vanillabp</groupId>
   <artifactId>camunda8-adapter-quarkus</artifactId>
-  <version>2.0.0-SNAPSHOT</version>
+  <version>2.0-8.9</version>
 </dependency>
 ```
 
@@ -163,7 +167,7 @@ A GA line lives until the next minor goes GA, so two GA lines exist at a time pl
 alpha. When 8.10 goes GA, 8.9 becomes the previous GA and 8.8 ends, although Camunda supports 8.8 until April
 2027. That is our policy rather than a technical limit.
 
-Snapshots have no suffix yet. Until the first release they are `2.0.0-SNAPSHOT` of the current GA line.
+Snapshots carry no suffix yet: until the first release they are built from the current GA line.
 
 ## The Camunda client
 

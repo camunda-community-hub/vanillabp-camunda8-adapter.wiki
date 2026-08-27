@@ -31,7 +31,7 @@ These are the answers to a job the cluster handed out.
 | Report a task as done, pushing the shared aggregate values | `newCompleteCommand` | Job | end of every `@WorkflowTask` method which returned normally |
 | Report a task as failed, so the cluster counts retries down and raises an incident | `newFailCommand` | Job | the method threw, or its transaction did not commit |
 | Raise a BPMN error | `newThrowErrorCommand` | Job | the method threw a `TaskException` |
-| Keep the job locked while an asynchronous task waits for its `completeTask` | `newUpdateTimeoutCommand` | Job | asynchronous tasks only, see [`async-task-timeout`](Configuration#timeouts) |
+| Keep the job locked while an asynchronous task waits for its `completeTask` | `newUpdateTimeoutCommand` | Job | asynchronous tasks only, see [`async-task-lock-renewal`](Configuration#timeouts-and-worker-settings) |
 
 ## What your code triggers
 

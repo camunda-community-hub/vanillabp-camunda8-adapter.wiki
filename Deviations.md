@@ -39,7 +39,7 @@ needs no search but locating the workflow before it does.
 The query API is eventually consistent, so a workflow started moments ago is not searchable yet. VanillaBP waits
 that out where it knows this cluster holds the workflow, which covers the everyday "start a workflow, then
 correlate the message which lets it continue" (window:
-[`workflow-visibility-timeout`](Configuration#timeouts)). What it cannot cover is an application running on several
+[`workflow-visibility-timeout`](Configuration#timeouts-and-worker-settings)). What it cannot cover is an application running on several
 nodes without a shared adapter cache: an operation reaching a node which neither started the workflow nor received
 a delivery for it has no such knowledge and fails with `WorkflowNotFoundException` while the cluster catches up.
 Retrying the business operation works, and so does providing a shared `WorkflowAdapterCache`.
