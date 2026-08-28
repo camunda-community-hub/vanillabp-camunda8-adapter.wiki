@@ -19,6 +19,10 @@ only adds what a user of THIS adapter has to know:
 1. [What an operator gets to see](Configuration#what-an-operator-gets-to-see) - the meters this adapter adds and the health check asking the cluster
 1. [Which release line to use](#which-release-line-to-use) - the adapter is published once per Camunda 8 minor
 
+**Coming from VanillaBP 1?** The keys of the version-1 Camunda 8 adapter and what they became are in the platform
+wiki, key by key, together with the behaviours which changed underneath:
+[Migrating from VanillaBP 1 to 2](https://github.com/vanillabp/adapter-platform-integration/wiki/Migrating-from-version-1). This wiki describes version 2 and does not repeat the mapping.
+
 ## Getting started
 
 The adapter's version names a release line and the Camunda 8 minor it was built against, and it carries no patch

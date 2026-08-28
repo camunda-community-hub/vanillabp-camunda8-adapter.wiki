@@ -109,6 +109,12 @@ multi-instance activity carry their own, so their correlations are separate mess
 is left is a scope repeating within ONE activation, or a correlation planned outside any — a REST endpoint — and
 there varying the correlation id per round is the way around it.
 
+The adapter does not pass a refusal off as a redelivery: it logs the cluster's answer naming both readings, a
+repetition of something which already reached the cluster and a second correlation which is now lost, because from
+here the two look the same. VanillaBP's own net is described on
+[Message correlation](https://github.com/vanillabp/adapter-platform-integration/wiki/Message-correlation#idempotency);
+this one is the longer of the two and lives in the cluster.
+
 Shortening the TTL is not. The cluster forgets an expired message id on a sweep of its own rather than at the moment
 it expires: measured against `camunda/camunda:8.9.16` on 2026-08-27, a two-second TTL was still deduplicating five
 seconds later and forgotten after 75.

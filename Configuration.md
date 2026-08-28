@@ -2,6 +2,9 @@
 
 Two things have to fit for this adapter: its properties and your BPMN model.
 
+Looking for a key you had in VanillaBP 1? It is not gone from the documentation, it lives in the migration guide of
+the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillabp/adapter-platform-integration/wiki/Migrating-from-version-1#key-by-key).
+
 1. [Connecting to a cluster](#connecting-to-a-cluster)
 1. [Proving who you are](#proving-who-you-are)
 1. [Several clusters side by side](#several-clusters-side-by-side)
@@ -691,6 +694,14 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   [correlation ids](https://github.com/vanillabp/adapter-platform-integration/wiki/Message-correlation#correlation-ids-several-occurrences-of-the-same-message),
   model the expression explicitly: the id becomes the message's correlation key, and the injected default targets
   the aggregate ID.
+- **A correlation is checked against the MODEL before your transaction commits**, not against the cluster. The
+  message name has to be declared by a BPMN model of that workflow module which this application version deployed;
+  a name no model declares fails where you called `correlateMessage`, which catches the typo and the message
+  renamed in the model. A missing SUBSCRIPTION is deliberately not an error: the cluster buffers a published
+  message for its time-to-live, so a workflow reaching its catch event later still gets it, and asking the cluster
+  would mean reading the eventually consistent query API while your transaction waits. Where this application
+  version deployed no process of the module - a workflow still running on an older definition - the declared names
+  are unknown rather than absent and the check stays silent.
 - **Expressions** (FEEL) in gateways, timers and multi-instance collections read process variables, so they see
   what the aggregate shares, see [below](#what-reaches-the-cluster). Model decisions as explicit boolean aggregate
   attributes rather than as raw data, see
