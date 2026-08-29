@@ -15,8 +15,10 @@ Finding a workflow by its aggregate's ID is a query-API search, and a cluster wi
 query API. Five things depend on it, and each degrades differently:
 
 - **the awareness probe** answers optimistically with a one-time WARN, which is fine while Camunda 8 is the only
-  BPMS and unsafe in a [migration setup](https://github.com/vanillabp/adapter-platform-integration/wiki/BPMS-migration),
-  where a wrong "yes" routes the operation to the wrong BPMS;
+  BPMS. In a [migration setup](https://github.com/vanillabp/adapter-platform-integration/wiki/BPMS-migration) a
+  wrong "yes" would route the operation to the wrong BPMS, and VanillaBP does not let it come to that: the adapter
+  reports that it cannot locate workflows, and a workflow module which prioritizes it next to another adapter ends
+  the boot with a message naming the ways out (one of them is accepting the routing by list order);
 - **`aggregateChanged`** fails with a guiding message instead of pretending the push happened. Completing a task
   pushes the shared values as well, so a task the workflow waits at is the way out;
 - **version boundaries naming a `zeebe:versionTag`** match nothing, reported once. Boundaries made of numbers keep
