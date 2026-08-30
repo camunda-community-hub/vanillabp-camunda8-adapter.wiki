@@ -726,6 +726,13 @@ Without it the adapter says so once per process and the check stays off: nothing
 reported about older versions, and `outfaded-versions` still applies, it just cannot tell
 you how many workflows it leaves behind.
 
+Deleting a process definition ends what is reported about it. Camunda 8 does not really
+remove a deleted definition, it marks it `DELETED` and keeps answering searches with it,
+so this adapter asks for definitions in the state `ACTIVE` only
+[(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#15-the-adapter-sees-process-definitions-in-the-state-active-and-no-others).
+Deleting the version nobody serves any more is therefore a remedy which works, from the
+next start on.
+
 Which cluster APIs all of this uses, and what each of them is for, is listed on [Cluster APIs](Cluster-APIs).
 
 ## What an operator gets to see
