@@ -249,9 +249,10 @@ the most specific one wins (see
 | `fetch-variables` | adapter, module, workflow, task | `derived` | which process variables a worker asks the cluster for. `derived` is the variable holding the workflow aggregate's id, the multi-instance variables of the iterations around the element, and every variable a `@TaskParam` of the served tasks names. `all` is the complete variable scope of the process instance, which is what a Camunda 8 worker gets when it names nothing. This is not a number to size but a switch for one case: a handler reading a variable under a name no `@TaskParam` spells out. Set it at the task level of that one task rather than for the installation. See [what a worker fetches](#what-a-worker-fetches) |
 | `shutdown-grace` | adapter | `PT20S` | how long a shutdown waits before the client is closed: for the handlers this adapter still has inside the application, and for its workers to be released by the cluster, which can take up to `request-timeout` and is what keeps the next start from waiting for a lock (see [after a restart](#what-a-restart-costs-the-application-which-starts-next)). Longer than an ordinary handler and below the shutdown budget of whatever runs the application, so VanillaBP is never the reason a container is killed: Spring Boot's `spring.lifecycle.timeout-per-shutdown-phase` and Kubernetes' `terminationGracePeriodSeconds` both default to 30 seconds, and raising the grace above them means raising those too. `PT0S` switches the waiting off. See [a restart while work is in flight](#a-restart-while-work-is-in-flight) |
 | `health-timeout` | adapter | `PT2S` | how long the health endpoint waits for the cluster to answer its topology request. The check runs on the thread serving the health request, and whatever polls that endpoint has a timeout of its own: Kubernetes' readiness probe defaults to one second and gives up after three failures, so a check waiting longer than the probe turns a slow cluster into a failing probe without ever reporting DOWN. Two seconds is far above the round trip to a healthy cluster and below what a probe is willing to wait. The client's own `request-timeout` is deliberately not reused: ten seconds is right for a command carrying work and wrong for a question about liveness. `PT0S` switches the check off, and the adapter then reports UNKNOWN saying so. See [what an operator gets to see](#what-an-operator-gets-to-see) |
+| `startup-wait` | adapter | `PT10M` | how long the start waits for a cluster which is not answering yet. Asked with a topology request, the same question the health check asks, before the first round the adapter makes to the cluster: the tenant check, the deployment, the question whether the cluster can be searched and the version queries all fail together while a cluster is still booting, and waiting once covers all four. Three things end the wait, whichever comes first: the cluster answers, the wait runs out and the start ends naming the address, the time waited and the last answer, or the cluster answers something a repetition cannot change (a rejected request, a refused tenant) and the start ends at once. Ten minutes is long because the case it is for is a cluster booting together with the application; it costs a late abort and not a late diagnosis, because a line every few seconds carries the cluster's last answer from the first attempt on. `PT0S` switches the waiting off, and the start then fails on the first round it cannot make. See [a cluster which is not there yet](#a-cluster-which-is-not-there-yet) |
 | `vanillabp.delivery.max-task-age` | global, workflow module, workflow, task | `P30D` | how long a task may wait for its asynchronous completion before VanillaBP reports it. Not a Camunda 8 key and written here in full for that reason: the age is the same question on every BPMS, see [an open task and how old it is](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#an-open-task-and-how-old-it-is) |
 | `poll-interval` | adapter | `PT0.1S` | how long a worker waits before asking for work again. This is the client's own default and there is no reason to change it before you have measured one |
-| `request-timeout` | adapter | `PT10S` | how long a request to the cluster may take, which for an activation request is the long-polling window. Shortening it makes things worse: measured against 8.8, a shorter window cost 5.5 times the activation requests for a worse tail, so this property exists for the case nobody has met yet |
+| `request-timeout` | adapter | `PT10S` | how long a request to the cluster may take, which for an activation request is the long-polling window. Shortening it makes things worse: measured against 8.8, a shorter window cost 5.5 times the activation requests for a worse tail, so this property exists for the case nobody has met yet. It is the deadline of every OTHER request as well, the deployment of a workflow module and every search included, so a value below a second lets a healthy cluster answer too late and the boot says so; a value which is not positive ends the boot, because a request without time cannot do anything |
 | `stream-enabled` | adapter | `false` | whether the cluster PUSHES jobs to the workers instead of only answering their polls. It lowers the delivery latency and adds no concurrency, and it makes the client wrap the execution slots in a second limit of `max-jobs-active` permits whose acquire waits for the job timeout, so with streaming on the effective limit is the smaller of the two |
 | `stream-timeout` | adapter | the client's | how long a job stream stays open before the client re-opens it. Only relevant with `stream-enabled` |
 | `message-time-to-live` | adapter, module, workflow, message | the client's `PT1H` | how long the cluster keeps a published message. The number does two jobs which pull apart: it BUFFERS a message published before its subscription exists, which wants it large, and it is the window a message id DEDUPLICATES in, which wants it small — which is why it resolves down to the single message, so a catch event whose message may repeat every minute and one published long before its subscription can differ. The most specific level is `workflows.<w>.messages.<messageName>`, a map of its own next to `tasks`: a message is not a task. Unset means unset — the client's own default applies and VanillaBP sets nothing on the command. Shortening it does NOT buy a short deduplication window, because the cluster sweeps expired ids on its own interval, see [message deduplication](Deviations#message-deduplication-lasts-as-long-as-the-message-ttl). A workflow started BY message reads the adapter level only: there the deduplication is wanted for as long as possible |
@@ -624,10 +625,49 @@ Every configured adapter instance's connection configuration is validated **at s
 - **inconsistent** (e.g. `mode: saas` without `cluster-id`) → the boot FAILS naming the missing keys, unless the
   adapter is nowhere first in any prioritized-adapters list and its `deployment-failure` policy is `warn`. Then
   the application boots degraded with a warning, because during a migration the old BPMS must not block the boot;
-- **fully configured** → the client is built eagerly at startup (building never contacts the cluster).
+- **fully configured** → the client is built eagerly at startup (building never contacts the cluster). What
+  happens when the cluster is not answering yet is [below](#a-cluster-which-is-not-there-yet).
 
 Messages name property KEYS only. Values, especially credentials like `client-secret`, are never echoed. Using an
 unconfigured adapter at runtime keeps a guiding failure message as a backstop.
+
+### A cluster which is not there yet
+
+Building the client contacts nothing, so an application boots past a cluster which is down. What
+does not get past it is the deployment: the BPMN resources of every workflow module are deployed
+while the application starts, and a cluster which cannot be reached ends the start.
+
+Since the commonest reason for that is a cluster booting together with the application, the start
+waits for it. Before the first round it makes - the tenant check, the deployment, the question
+whether the cluster can be searched, the version queries of the startup check, all of which fail
+together while a cluster is still coming up - the adapter asks for the cluster's topology and
+gives it `startup-wait` to answer. Waiting once covers all four rounds; repeating one of them
+would have covered one.
+
+While it waits you are not left guessing. One line falls before the first attempt:
+
+```
+INFO  Camunda8[myengine]: waiting for cluster http://localhost:8080 for PT10M ...
+```
+
+and one every few seconds after it, carrying the time gone and the cluster's last answer:
+
+```
+INFO  Camunda8[myengine]: still waiting for cluster http://localhost:8080 - PT10S of PT10M gone, last answer: java.net.ConnectException: Connection refused
+```
+
+That last part is the reason the ten minutes are affordable. A wrong address says "connection
+refused" or "unknown host" in the first line it writes, so nobody sits out a deadline to find out
+what a typo did. An answer the cluster is going to repeat - a rejected request, a tenant it
+refuses - ends the start at once rather than at the end of the wait. And when the deadline does
+pass, the start ends naming the address, how long it waited and what the cluster last said.
+
+Set `startup-wait: PT0S` where you want the old behaviour, a start which fails on the first round
+it cannot make. A pipeline asserting that a start fails fast against a cluster which is
+deliberately absent wants exactly that.
+
+A cluster which breaks down in the MIDDLE of a deployment still ends the start, and that stays as
+it is: this is not a cluster coming up, it is one going down.
 
 ## Keeping workflow modules apart
 
