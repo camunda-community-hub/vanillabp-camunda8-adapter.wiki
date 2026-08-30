@@ -62,7 +62,8 @@ be a job somebody keeps asking about.
 ## What goes through the search API
 
 These need a cluster WITH secondary storage. Without it each of them degrades in its own way, described in
-[Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows).
+[Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows), which also explains
+when the adapter finds out and why a credential without read permission looks the same to it.
 
 | What VanillaBP does | Client call | When |
 |---|---|---|

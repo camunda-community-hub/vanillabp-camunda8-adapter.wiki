@@ -34,7 +34,15 @@ query API. Five things depend on it, and each degrades differently:
 Configure secondary storage for the cluster and all five work. Which calls search and which do not is listed on
 [Cluster APIs](Cluster-APIs); the one which surprises people is message correlation, where publishing the message
 needs no search but locating the workflow before it does.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#what-needs-secondary-storage)
+
+The adapter finds out once, while it starts processing a workflow module: it searches for one item and keeps the
+answer for the rest of the run. So a search failing later is not read as "this cluster has no query API" but as
+what it is, an outage, and the adapter reports the cluster as unavailable instead of quietly answering
+optimistically. Note that a cluster refuses a search with the same answer when your credentials are not allowed to
+read what the adapter asks for, and nothing in that answer separates the two. The adapter therefore names both
+possibilities in every message about this state, and the second one is worth checking when a cluster you know has
+secondary storage still says it cannot be searched.
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#what-needs-a-cluster-which-can-be-searched)
 
 ## An operation on a workflow this node never touched may not find it
 
