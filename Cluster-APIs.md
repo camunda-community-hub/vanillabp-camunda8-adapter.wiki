@@ -1,5 +1,3 @@
-# Which cluster APIs the adapter uses
-
 Some Camunda 8 setups unlock endpoints one by one, and whoever does that wants to know why an application needs
 each of them. This page lists every call this adapter makes against a cluster, what it is for and when it happens.
 Nothing else is called: the adapter uses the plain Java client `io.camunda:camunda-client-java` and no other route
@@ -10,6 +8,17 @@ Transport is not per feature. Everything the engine itself executes goes over gR
 commands, the tenant check and reading a model are REST only, because Camunda 8 offers them only there. Where a
 [tenant applies](Configuration#keeping-workflow-modules-apart), it is part of the worker subscriptions and of the
 commands which create something.
+
+1. [While the application starts](#while-the-application-starts)<br>
+   What the adapter calls once per boot, and what each of those calls is for.
+1. [While workflows run](#while-workflows-run)<br>
+   The subscriptions and the commands which keep a workflow moving.
+1. [What your code triggers](#what-your-code-triggers)<br>
+   Which call each operation of the `ProcessService` becomes.
+1. [What goes through the search API](#what-goes-through-the-search-api)<br>
+   The five features which need secondary storage, and what happens without it.
+1. [What the adapter never calls](#what-the-adapter-never-calls)<br>
+   The endpoints you can leave locked.
 
 ## While the application starts
 

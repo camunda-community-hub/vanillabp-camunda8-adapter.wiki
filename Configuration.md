@@ -1,20 +1,34 @@
-# Configuration
-
-Two things have to fit for this adapter: its properties and your BPMN model.
+Two things have to fit for this adapter: its properties and your BPMN model. The first two sections
+are what an application needs to run at all, the address of your cluster and the credentials for it.
+Everything after them has a default which works, so read on when you have a reason.
 
 Looking for a key you had in VanillaBP 1? It is not gone from the documentation, it lives in the migration guide of
 the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillabp/adapter-platform-integration/wiki/Migrating-from-version-1#key-by-key).
 
-1. [Connecting to a cluster](#connecting-to-a-cluster)
-1. [Proving who you are](#proving-who-you-are)
-1. [Several clusters side by side](#several-clusters-side-by-side)
-1. [How many handlers run at once](#how-many-handlers-run-at-once)
-1. [Timeouts and worker settings](#timeouts-and-worker-settings)
-1. [Boot behavior](#boot-behavior)
-1. [Keeping workflow modules apart](#keeping-workflow-modules-apart)
-1. [The BPMN model for Camunda 8](#the-bpmn-model-for-camunda-8)
-1. [What reaches the cluster](#what-reaches-the-cluster)
-1. [Native images](#native-images)
+1. [Connecting to a cluster](#connecting-to-a-cluster)<br>
+   The address of your cluster and the transport the adapter talks to it over.
+1. [Proving who you are](#proving-who-you-are)<br>
+   The authentication modes a cluster offers, and which keys each of them needs.
+1. [The BPMN model for Camunda 8](#the-bpmn-model-for-camunda-8)<br>
+   What your model has to carry so this cluster wires it, and what the adapter injects for you.
+1. [What reaches the cluster](#what-reaches-the-cluster)<br>
+   The shared values as process variables, and what a worker fetches back.
+1. [Keeping workflow modules apart](#keeping-workflow-modules-apart)<br>
+   What the three name-clash-avoidance modes deploy here, and what multi-tenancy asks of your cluster.
+1. [How many handlers run at once](#how-many-handlers-run-at-once)<br>
+   The execution slots of the worker pool, and what blocking one of them costs.
+1. [Timeouts and worker settings](#timeouts-and-worker-settings)<br>
+   Every timing key of the workers, what each one decides, and where a task-scoped value applies.
+1. [Boot behavior](#boot-behavior)<br>
+   What the adapter does with a cluster which is not there yet when your application starts.
+1. [Several clusters side by side](#several-clusters-side-by-side)<br>
+   Two adapter ids of this type in one application, and what two ids on one cluster need.
+1. [What an operator gets to see](#what-an-operator-gets-to-see)<br>
+   The meters this adapter adds and the health check which asks the cluster.
+1. [The versions this cluster still holds](#the-versions-this-cluster-still-holds)<br>
+   What the boot asks about older process versions, and how to stop it asking about the ones you retired.
+1. [Native images](#native-images)<br>
+   What the adapter registers for a native build, and what it costs.
 
 ## Connecting to a cluster
 
@@ -170,20 +184,157 @@ credentials in its environment sets no provider at all, so the client builds its
 as before. The startup line says so, and moving the values into the `auth` block is what makes the configuration
 describe the application again.
 
-## Several clusters side by side
+## The BPMN model for Camunda 8
 
-The same type may be configured under several ids (an old and a new cluster during a migration), and they have to
-address DIFFERENT systems, otherwise VanillaBP's BPMS election would ask the same cluster twice. What "different"
-means is decided by this adapter:
+Model with the [Camunda Modeler](https://camunda.com/download/modeler/) (Camunda 8 / *Cloud* diagrams) or
+[Camunda Web Modeler](https://camunda.io). The BPMN elements Camunda 8 supports are documented in the
+[Camunda 8 BPMN reference](https://docs.camunda.io/docs/components/modeler/bpmn/bpmn-coverage/). What VanillaBP
+expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#5-the-deployed-model-is-rewritten-so-the-cluster-can-do-what-an-embedded-engine-does-for-free):
 
-- **self-managed:** a different `rest-address` (respectively `grpc-address`), or the same address with different
-  credentials, which is how one cluster serves two applications with separate accounts,
-- **SaaS:** a different COMBINATION of `cluster-id` and `client-id`. Addressing ONE cluster with two different
-  OAuth clients is a legitimate setup (separated permissions or quotas per workflow module), so the client id
-  counts as a distinction,
-- additionally a different `tenant-id` makes two ids distinct (different multi-tenancy tenants of one cluster).
+| Element | What names the task definition | Notes |
+|---|---|---|
+| service, send, business-rule and script task | the **`zeebe:taskDefinition` type** | set *Task definition → Type* to the `@WorkflowTask` method's task definition, which defaults to the method name |
+| user task | the **EXTERNAL form reference** of a Camunda-managed user task (`zeebe:userTask`) | the convention of VanillaBP 1 since its release 1.7.0, which is where the external reference replaced the older `formKey` of a job-worker user task; the adapter adds the lifecycle listeners itself, and it warns at deployment about a user task still modelled the older way, which it does not serve |
+| message catch event, message boundary event, receive task | the message name | **no `zeebe:subscription` correlation key has to be modelled**, see below |
+| message start event | the message name | `startWorkflowByMessage` publishes with an empty correlation key |
 
-Two ids whose relevant keys are identical fail the boot with a guiding message naming the key to change.
+- **Message subscriptions are injected.** Camunda 8 correlates by a correlation key which the model has to point
+  at, so at deployment the adapter injects the expression `=<aggregate-ID variable>` into every message
+  subscription lacking one. An expression you modelled yourself stays untouched, which is why version-1 models
+  deploy unchanged. Where you use
+  [correlation ids](https://github.com/vanillabp/adapter-platform-integration/wiki/Message-correlation#correlation-ids-several-occurrences-of-the-same-message),
+  model the expression explicitly: the id becomes the message's correlation key, and the injected default targets
+  the aggregate ID.
+- **A correlation is checked against the MODEL before your transaction commits**, not against the cluster. The
+  message name has to be declared by a BPMN model of that workflow module which this application version deployed;
+  a name no model declares fails where you called `correlateMessage`, which catches the typo and the message
+  renamed in the model. A missing SUBSCRIPTION is deliberately not an error: the cluster buffers a published
+  message for its time-to-live, so a workflow reaching its catch event later still gets it, and asking the cluster
+  would mean reading the eventually consistent query API while your transaction waits. Where this application
+  version deployed no process of the module - a workflow still running on an older definition - the declared names
+  are unknown rather than absent and the check stays silent.
+- **Expressions** (FEEL) in gateways, timers and multi-instance collections read process variables, so they see
+  what the aggregate shares, see [below](#what-reaches-the-cluster). Model decisions as explicit boolean aggregate
+  attributes rather than as raw data, see
+  [Decoupling BPMN from the data model](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#decoupling-bpmn-from-the-data-model).
+- **Versions** made of numbers work against any cluster: the cluster counts them upwards per process id and every
+  activated job carries the version its instance runs on. A boundary of
+  [`@WorkflowTask(version = ...)`](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#versions-of-a-process)
+  may also name the model's `zeebe:versionTag`, which needs the cluster's query API, see
+  [Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows).
+- **Conditional start events do not exist in Camunda 8**, and a model carrying one is rejected by the cluster
+  while deploying.
+- **One task header is read**, `retryBackoff` on the element, which names the backoff of that one task,
+  see [a backoff the model brings](#a-backoff-the-model-brings). Every other task header of your model is
+  yours and the adapter ignores it.
+
+## What reaches the cluster
+
+A FEEL expression can only see what VanillaBP pushed as a process variable, so the default of this adapter is that
+**everything is shared** unless you exclude it with `@NoSyncWithBPMS` (see
+[workflow aggregates](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#fine-grained-control-over-attributes-synchronized-to-the-bpms)). [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#1-a-command-carries-the-shared-aggregate-values-and-the-aggregate-id-variable-nothing-else)
+
+The shared attributes are pushed whenever the adapter talks to the cluster on behalf of a workflow: starting a
+workflow (also by message), **completing a job at the end of a `@WorkflowTask` method** (a `TaskException` becoming
+a BPMN error included), completing or canceling an asynchronous task, completing a user task and correlating a
+message. The push at the end of a `@WorkflowTask` is what makes a gateway directly behind a service task work, since
+it evaluates the values that method produced. User-task lifecycle listener jobs push nothing: they only gate a
+transition of a user task that stays in the cluster, and the aggregate state reaches the cluster at the completion
+of that user task.
+
+`ProcessService#aggregateChanged(aggregate)` pushes on its own, for the process instance respectively for the scope
+a task runs in. It needs the cluster's query API, see
+[Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows); where that is not
+available, model a task the workflow waits at, whose completion pushes the shared values as well.
+
+Independent of the annotations, the **workflow aggregate's ID is always written** as a process variable named after
+the aggregate's ID attribute. Camunda 8 has no business key, so that variable is how VanillaBP finds the workflow
+again, and it is always written as a string. Worth knowing when you search for instances yourself: the cluster
+stores variables as JSON and compares against that JSON, so `{"name":"id","value":"\"4711\""}` finds the instance
+and `"4711"` without the quotes finds nothing.
+
+## Keeping workflow modules apart
+
+On startup the BPMN resources of each workflow module are deployed in a single deploy command per module. Which
+scope they land in is decided by the
+[name-clash-avoidance mode](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-modules#how-name-clashes-are-avoided) [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#2-workflow-modules-are-kept-apart-by-scoping-the-identifiers):
+
+| Mode | Deployment | Job workers |
+|---|---|---|
+| `by-adapter` (default) | into a **tenant named after the workflow module**, the version-1 behavior. `vanillabp.adapters.<id>.tenant-id` overrides the name (one tenant for several modules) | subscribe for that tenant |
+| `use-prefix` | into the **default tenant**, with prefixed identifiers instead: process ids, message names, error codes, signal/escalation names, **job types and the user-task form reference** (the latter two additionally scoped by their BPMN process) | subscribe for the prefixed job types |
+| `none` | into the default tenant, nothing prefixed, so your identifiers have to be unique across modules | subscribe for the plain job types |
+
+Prefixing is what makes tenants avoidable, which matters because Camunda licenses per tenant. It is transparent:
+your BPMN, your business code and your configuration keep the plain identifiers, and the adapter translates at every
+boundary (starting a workflow, correlating a message, throwing a BPMN error, delivering a job, the viewer API).
+
+**A cluster without multi-tenancy rejects tenant ids.** The default `by-adapter` is version 1's behavior, so an
+application upgrading without touching its configuration keeps addressing the workflows it started before. It asks
+something of the cluster in return: a tenant id other than `<default>` needs multi-tenancy enabled AND the tenant
+present, and a cluster started from the stock image has multi-tenancy switched off. The adapter looks the tenant up
+before deploying and turns both cases into a boot failure naming the properties to change rather than the engine's
+raw rejection:
+
+```
+Camunda 8 adapter 'camunda8' would deploy workflow module 'loan-approval' into the tenant 'loan-approval', but
+MULTI-TENANCY IS DISABLED on this cluster ... A tenant per workflow module is what 'name-clash-avoidance:
+by-adapter' means, and that is the DEFAULT ... Either enable multi-tenancy on the cluster, or keep the workflow
+modules apart without tenants:
+  vanillabp.adapters.camunda8.name-clash-avoidance: use-prefix   # VanillaBP prefixes the identifiers with the workflow module id
+  vanillabp.adapters.camunda8.name-clash-avoidance: none         # your identifiers are unique across all workflow modules already
+```
+
+On a cluster without multi-tenancy, `use-prefix` is the mode which keeps modules apart, and `none` is the honest
+answer of an application whose identifiers are unique anyway (version 1's `use-tenants: false`).
+
+Since `none` keeps nothing apart, the adapter logs a **WARN per workflow module** as long as it applies, naming what
+Camunda 8 offers instead:
+
+```
+Workflow module 'loan-approval' is deployed to Camunda 8 (adapter 'camunda8') with name-clash-avoidance 'none'.
+Its identifiers reach the cluster as they are - ...
+  vanillabp.adapters.camunda8.name-clash-avoidance: use-prefix   # VanillaBP prefixes the identifiers, no tenant needed
+  vanillabp.adapters.camunda8.name-clash-avoidance: by-adapter   # a tenant per workflow module - only on a cluster with multi-tenancy enabled
+A third option is a Camunda 8 cluster per workflow module, configured as one adapter id per cluster. ...
+```
+
+An application whose identifiers are unique across all of its workflow modules, the usual case for a single module,
+can choose `none` and say so once:
+
+```yaml
+vanillabp:
+  adapters:
+    camunda8:
+      accept-unscoped-identifiers: true   # yes: unique across all workflow modules
+```
+
+The warning is then gone (a DEBUG line remains). This is an acknowledgement, not a log-level setting: with a wrong
+one, two workflow modules address the very same processes and jobs and nothing says so any more.
+
+### Two adapter ids on one cluster
+
+Migrating a workflow module from tenants to prefixes means running both scopes side by side for a while: two
+adapter ids of type `camunda8`, one cluster, differing only in `name-clash-avoidance`, the new one first in
+`vanillabp.prioritized-adapters`. New workflows start in the new scope, and the ones which are still running have to
+keep being served by the old one. [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#3-a-cluster-key-never-says-which-scope-it-belongs-to)
+
+What tells the two apart is the scope a workflow was deployed under, the tenant respectively the prefixed process
+id. It is not the key of a task: job keys, user-task keys and process-instance keys are unique per CLUSTER, so the
+adapter of the new scope can address a task of the old one, and a credential which may use both tenants (a
+migration has one) is not stopped by the cluster either. VanillaBP therefore compares the scope before an adapter
+claims a workflow or a task, which is what keeps a message for an old workflow from being published under the new
+name where nobody waits for it.
+
+Two consequences for such a setup:
+
+- **the cluster needs secondary storage.** Mapping a task key to its scope is a query-API question, and without an
+  answer the two ids are indistinguishable. An application configuring them on a cluster without it does not boot,
+  and the message says so. One Camunda 8 adapter is not affected and keeps working without the query API,
+- **it costs one query-API read per election of a task**, and only where a second id shares the cluster. An
+  application with one Camunda 8 adapter pays nothing.
+
+Where each adapter id has a cluster of its own, none of this applies: keys cannot be confused across clusters.
 
 ## How many handlers run at once
 
@@ -669,153 +820,20 @@ deliberately absent wants exactly that.
 A cluster which breaks down in the MIDDLE of a deployment still ends the start, and that stays as
 it is: this is not a cluster coming up, it is one going down.
 
-## Keeping workflow modules apart
+## Several clusters side by side
 
-On startup the BPMN resources of each workflow module are deployed in a single deploy command per module. Which
-scope they land in is decided by the
-[name-clash-avoidance mode](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-modules#how-name-clashes-are-avoided) [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#2-workflow-modules-are-kept-apart-by-scoping-the-identifiers):
+The same type may be configured under several ids (an old and a new cluster during a migration), and they have to
+address DIFFERENT systems, otherwise VanillaBP's BPMS election would ask the same cluster twice. What "different"
+means is decided by this adapter:
 
-| Mode | Deployment | Job workers |
-|---|---|---|
-| `by-adapter` (default) | into a **tenant named after the workflow module**, the version-1 behavior. `vanillabp.adapters.<id>.tenant-id` overrides the name (one tenant for several modules) | subscribe for that tenant |
-| `use-prefix` | into the **default tenant**, with prefixed identifiers instead: process ids, message names, error codes, signal/escalation names, **job types and the user-task form reference** (the latter two additionally scoped by their BPMN process) | subscribe for the prefixed job types |
-| `none` | into the default tenant, nothing prefixed, so your identifiers have to be unique across modules | subscribe for the plain job types |
+- **self-managed:** a different `rest-address` (respectively `grpc-address`), or the same address with different
+  credentials, which is how one cluster serves two applications with separate accounts,
+- **SaaS:** a different COMBINATION of `cluster-id` and `client-id`. Addressing ONE cluster with two different
+  OAuth clients is a legitimate setup (separated permissions or quotas per workflow module), so the client id
+  counts as a distinction,
+- additionally a different `tenant-id` makes two ids distinct (different multi-tenancy tenants of one cluster).
 
-Prefixing is what makes tenants avoidable, which matters because Camunda licenses per tenant. It is transparent:
-your BPMN, your business code and your configuration keep the plain identifiers, and the adapter translates at every
-boundary (starting a workflow, correlating a message, throwing a BPMN error, delivering a job, the viewer API).
-
-**A cluster without multi-tenancy rejects tenant ids.** The default `by-adapter` is version 1's behavior, so an
-application upgrading without touching its configuration keeps addressing the workflows it started before. It asks
-something of the cluster in return: a tenant id other than `<default>` needs multi-tenancy enabled AND the tenant
-present, and a cluster started from the stock image has multi-tenancy switched off. The adapter looks the tenant up
-before deploying and turns both cases into a boot failure naming the properties to change rather than the engine's
-raw rejection:
-
-```
-Camunda 8 adapter 'camunda8' would deploy workflow module 'loan-approval' into the tenant 'loan-approval', but
-MULTI-TENANCY IS DISABLED on this cluster ... A tenant per workflow module is what 'name-clash-avoidance:
-by-adapter' means, and that is the DEFAULT ... Either enable multi-tenancy on the cluster, or keep the workflow
-modules apart without tenants:
-  vanillabp.adapters.camunda8.name-clash-avoidance: use-prefix   # VanillaBP prefixes the identifiers with the workflow module id
-  vanillabp.adapters.camunda8.name-clash-avoidance: none         # your identifiers are unique across all workflow modules already
-```
-
-On a cluster without multi-tenancy, `use-prefix` is the mode which keeps modules apart, and `none` is the honest
-answer of an application whose identifiers are unique anyway (version 1's `use-tenants: false`).
-
-Since `none` keeps nothing apart, the adapter logs a **WARN per workflow module** as long as it applies, naming what
-Camunda 8 offers instead:
-
-```
-Workflow module 'loan-approval' is deployed to Camunda 8 (adapter 'camunda8') with name-clash-avoidance 'none'.
-Its identifiers reach the cluster as they are - ...
-  vanillabp.adapters.camunda8.name-clash-avoidance: use-prefix   # VanillaBP prefixes the identifiers, no tenant needed
-  vanillabp.adapters.camunda8.name-clash-avoidance: by-adapter   # a tenant per workflow module - only on a cluster with multi-tenancy enabled
-A third option is a Camunda 8 cluster per workflow module, configured as one adapter id per cluster. ...
-```
-
-An application whose identifiers are unique across all of its workflow modules, the usual case for a single module,
-can choose `none` and say so once:
-
-```yaml
-vanillabp:
-  adapters:
-    camunda8:
-      accept-unscoped-identifiers: true   # yes: unique across all workflow modules
-```
-
-The warning is then gone (a DEBUG line remains). This is an acknowledgement, not a log-level setting: with a wrong
-one, two workflow modules address the very same processes and jobs and nothing says so any more.
-
-### Two adapter ids on one cluster
-
-Migrating a workflow module from tenants to prefixes means running both scopes side by side for a while: two
-adapter ids of type `camunda8`, one cluster, differing only in `name-clash-avoidance`, the new one first in
-`vanillabp.prioritized-adapters`. New workflows start in the new scope, and the ones which are still running have to
-keep being served by the old one. [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#3-a-cluster-key-never-says-which-scope-it-belongs-to)
-
-What tells the two apart is the scope a workflow was deployed under, the tenant respectively the prefixed process
-id. It is not the key of a task: job keys, user-task keys and process-instance keys are unique per CLUSTER, so the
-adapter of the new scope can address a task of the old one, and a credential which may use both tenants (a
-migration has one) is not stopped by the cluster either. VanillaBP therefore compares the scope before an adapter
-claims a workflow or a task, which is what keeps a message for an old workflow from being published under the new
-name where nobody waits for it.
-
-Two consequences for such a setup:
-
-- **the cluster needs secondary storage.** Mapping a task key to its scope is a query-API question, and without an
-  answer the two ids are indistinguishable. An application configuring them on a cluster without it does not boot,
-  and the message says so. One Camunda 8 adapter is not affected and keeps working without the query API,
-- **it costs one query-API read per election of a task**, and only where a second id shares the cluster. An
-  application with one Camunda 8 adapter pays nothing.
-
-Where each adapter id has a cluster of its own, none of this applies: keys cannot be confused across clusters.
-
-## The BPMN model for Camunda 8
-
-Model with the [Camunda Modeler](https://camunda.com/download/modeler/) (Camunda 8 / *Cloud* diagrams) or
-[Camunda Web Modeler](https://camunda.io). The BPMN elements Camunda 8 supports are documented in the
-[Camunda 8 BPMN reference](https://docs.camunda.io/docs/components/modeler/bpmn/bpmn-coverage/). What VanillaBP
-expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#5-the-deployed-model-is-rewritten-so-the-cluster-can-do-what-an-embedded-engine-does-for-free):
-
-| Element | What names the task definition | Notes |
-|---|---|---|
-| service, send, business-rule and script task | the **`zeebe:taskDefinition` type** | set *Task definition → Type* to the `@WorkflowTask` method's task definition, which defaults to the method name |
-| user task | the **EXTERNAL form reference** of a Camunda-managed user task (`zeebe:userTask`) | the convention of VanillaBP 1 since its release 1.7.0, which is where the external reference replaced the older `formKey` of a job-worker user task; the adapter adds the lifecycle listeners itself, and it warns at deployment about a user task still modelled the older way, which it does not serve |
-| message catch event, message boundary event, receive task | the message name | **no `zeebe:subscription` correlation key has to be modelled**, see below |
-| message start event | the message name | `startWorkflowByMessage` publishes with an empty correlation key |
-
-- **Message subscriptions are injected.** Camunda 8 correlates by a correlation key which the model has to point
-  at, so at deployment the adapter injects the expression `=<aggregate-ID variable>` into every message
-  subscription lacking one. An expression you modelled yourself stays untouched, which is why version-1 models
-  deploy unchanged. Where you use
-  [correlation ids](https://github.com/vanillabp/adapter-platform-integration/wiki/Message-correlation#correlation-ids-several-occurrences-of-the-same-message),
-  model the expression explicitly: the id becomes the message's correlation key, and the injected default targets
-  the aggregate ID.
-- **A correlation is checked against the MODEL before your transaction commits**, not against the cluster. The
-  message name has to be declared by a BPMN model of that workflow module which this application version deployed;
-  a name no model declares fails where you called `correlateMessage`, which catches the typo and the message
-  renamed in the model. A missing SUBSCRIPTION is deliberately not an error: the cluster buffers a published
-  message for its time-to-live, so a workflow reaching its catch event later still gets it, and asking the cluster
-  would mean reading the eventually consistent query API while your transaction waits. Where this application
-  version deployed no process of the module - a workflow still running on an older definition - the declared names
-  are unknown rather than absent and the check stays silent.
-- **Expressions** (FEEL) in gateways, timers and multi-instance collections read process variables, so they see
-  what the aggregate shares, see [below](#what-reaches-the-cluster). Model decisions as explicit boolean aggregate
-  attributes rather than as raw data, see
-  [Decoupling BPMN from the data model](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#decoupling-bpmn-from-the-data-model).
-- **Versions** made of numbers work against any cluster: the cluster counts them upwards per process id and every
-  activated job carries the version its instance runs on. A boundary of
-  [`@WorkflowTask(version = ...)`](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#versions-of-a-process)
-  may also name the model's `zeebe:versionTag`, which needs the cluster's query API, see
-  [Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows).
-- **Conditional start events do not exist in Camunda 8**, and a model carrying one is rejected by the cluster
-  while deploying.
-- **One task header is read**, `retryBackoff` on the element, which names the backoff of that one task,
-  see [a backoff the model brings](#a-backoff-the-model-brings). Every other task header of your model is
-  yours and the adapter ignores it.
-
-## The versions this cluster still holds
-
-The [startup check of older versions](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#the-versions-your-bpms-still-holds)
-asks the cluster which versions of a process it holds, reads the model of each older one
-and counts the workflows still running on it. All three go through the query API, so they
-need a cluster WITH secondary storage - the same condition as version tags and the
-awareness probe. [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#13-a-start-asks-the-cluster-for-numbers-and-asks-as-many-of-them-on-the-last-day-as-on-the-first)
-
-Without it the adapter says so once per process and the check stays off: nothing is
-reported about older versions, and `outfaded-versions` still applies, it just cannot tell
-you how many workflows it leaves behind.
-
-Deleting a process definition ends what is reported about it. Camunda 8 does not really
-remove a deleted definition, it marks it `DELETED` and keeps answering searches with it,
-so this adapter asks for definitions in the state `ACTIVE` only
-[(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#15-the-adapter-sees-process-definitions-in-the-state-active-and-no-others).
-Deleting the version nobody serves any more is therefore a remedy which works, from the
-next start on.
-
-Which cluster APIs all of this uses, and what each of them is for, is listed on [Cluster APIs](Cluster-APIs).
+Two ids whose relevant keys are identical fail the boot with a guiding message naming the key to change.
 
 ## What an operator gets to see
 
@@ -876,30 +894,26 @@ Three answers are possible:
 
 Every answer names the adapter id and the address, so the endpoint alone tells you which cluster is meant.
 
-## What reaches the cluster
+## The versions this cluster still holds
 
-A FEEL expression can only see what VanillaBP pushed as a process variable, so the default of this adapter is that
-**everything is shared** unless you exclude it with `@NoSyncWithBPMS` (see
-[workflow aggregates](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#fine-grained-control-over-attributes-synchronized-to-the-bpms)). [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#1-a-command-carries-the-shared-aggregate-values-and-the-aggregate-id-variable-nothing-else)
+The [startup check of older versions](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#the-versions-your-bpms-still-holds)
+asks the cluster which versions of a process it holds, reads the model of each older one
+and counts the workflows still running on it. All three go through the query API, so they
+need a cluster WITH secondary storage - the same condition as version tags and the
+awareness probe. [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#13-a-start-asks-the-cluster-for-numbers-and-asks-as-many-of-them-on-the-last-day-as-on-the-first)
 
-The shared attributes are pushed whenever the adapter talks to the cluster on behalf of a workflow: starting a
-workflow (also by message), **completing a job at the end of a `@WorkflowTask` method** (a `TaskException` becoming
-a BPMN error included), completing or canceling an asynchronous task, completing a user task and correlating a
-message. The push at the end of a `@WorkflowTask` is what makes a gateway directly behind a service task work, since
-it evaluates the values that method produced. User-task lifecycle listener jobs push nothing: they only gate a
-transition of a user task that stays in the cluster, and the aggregate state reaches the cluster at the completion
-of that user task.
+Without it the adapter says so once per process and the check stays off: nothing is
+reported about older versions, and `outfaded-versions` still applies, it just cannot tell
+you how many workflows it leaves behind.
 
-`ProcessService#aggregateChanged(aggregate)` pushes on its own, for the process instance respectively for the scope
-a task runs in. It needs the cluster's query API, see
-[Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows); where that is not
-available, model a task the workflow waits at, whose completion pushes the shared values as well.
+Deleting a process definition ends what is reported about it. Camunda 8 does not really
+remove a deleted definition, it marks it `DELETED` and keeps answering searches with it,
+so this adapter asks for definitions in the state `ACTIVE` only
+[(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#15-the-adapter-sees-process-definitions-in-the-state-active-and-no-others).
+Deleting the version nobody serves any more is therefore a remedy which works, from the
+next start on.
 
-Independent of the annotations, the **workflow aggregate's ID is always written** as a process variable named after
-the aggregate's ID attribute. Camunda 8 has no business key, so that variable is how VanillaBP finds the workflow
-again, and it is always written as a string. Worth knowing when you search for instances yourself: the cluster
-stores variables as JSON and compares against that JSON, so `{"name":"id","value":"\"4711\""}` finds the instance
-and `"4711"` without the quotes finds nothing.
+Which cluster APIs all of this uses, and what each of them is for, is listed on [Cluster APIs](Cluster-APIs).
 
 ## Native images
 

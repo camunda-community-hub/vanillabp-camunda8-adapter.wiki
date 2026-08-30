@@ -10,14 +10,24 @@ migration, Spring Boot / Quarkus setup) is documented in the
 **[VanillaBP wiki](https://github.com/vanillabp/adapter-platform-integration/wiki)**. Read that first. This wiki
 only adds what a user of THIS adapter has to know:
 
-1. [Getting started](#getting-started)
-1. [Configuration](Configuration) — connecting to a cluster, all keys below `vanillabp.adapters.<id>.*`, and what your BPMN model has to look like
-1. [Deviations](Deviations) — where this adapter does not deliver what VanillaBP promises
-1. [Cluster APIs](Cluster-APIs) — every call this adapter makes against a cluster and what it is for
-1. [What a handler may assume about its thread](#what-a-handler-may-assume-about-its-thread) - how many run at once, and what blocking one costs
-1. [What a worker fetches](Configuration#what-a-worker-fetches) - which process variables reach a job, and the one case you have to widen it
-1. [What an operator gets to see](Configuration#what-an-operator-gets-to-see) - the meters this adapter adds and the health check asking the cluster
-1. [Which release line to use](#which-release-line-to-use) - the adapter is published once per Camunda 8 minor
+1. [Getting started](#getting-started)<br>
+   The dependencies per platform, and the smallest configuration which runs.
+1. [Configuration](Configuration)<br>
+   Connecting to a cluster, all keys below `vanillabp.adapters.<id>.*`, and what your BPMN model has to look like.
+1. [Deviations](Deviations)<br>
+   Where this adapter does not deliver what VanillaBP promises.
+1. [Cluster APIs](Cluster-APIs)<br>
+   Every call this adapter makes against a cluster and what it is for.
+1. [What a handler may assume about its thread](#what-a-handler-may-assume-about-its-thread)<br>
+   How many handlers run at once, and what blocking one of them costs.
+1. [What a worker fetches](Configuration#what-a-worker-fetches)<br>
+   Which process variables reach a job, and the one case you have to widen it.
+1. [What an operator gets to see](Configuration#what-an-operator-gets-to-see)<br>
+   The meters this adapter adds and the health check asking the cluster.
+1. [Which release line to use](#which-release-line-to-use)<br>
+   The adapter is published once per Camunda 8 minor, and which one to pick.
+1. [The Camunda client](#the-camunda-client)<br>
+   The client bean the adapter builds, and what your own code may do with it.
 
 **Coming from VanillaBP 1?** The keys of the version-1 Camunda 8 adapter and what they became are in the platform
 wiki, key by key, together with the behaviours which changed underneath:

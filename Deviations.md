@@ -1,5 +1,3 @@
-# Deviations
-
 Where this adapter does not deliver what VanillaBP's platform-wide contract promises. Each entry names the gap and,
 where there is one, what will close it. The full explanation lives in the adapter's
 [`README.md`](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md), which is
@@ -8,6 +6,18 @@ linked per entry.
 Everything not listed here works as the [VanillaBP wiki](https://github.com/vanillabp/adapter-platform-integration/wiki)
 describes it. The two-phase start and the at-least-once dispatch are not deviations but what a remote BPMS looks
 like in VanillaBP.
+
+1. [A cluster without secondary storage cannot be asked about workflows](#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows)
+1. [An operation on a workflow this node never touched may not find it](#an-operation-on-a-workflow-this-node-never-touched-may-not-find-it)
+1. [`cancelUserTask` is not supported](#cancelusertask-is-not-supported)
+1. [`@TaskEvent CANCELED` is not delivered for service tasks](#taskevent-canceled-is-not-delivered-for-service-tasks)
+1. [A cancelled workflow reports no end](#a-cancelled-workflow-reports-no-end)
+1. [Conditional events do not exist](#conditional-events-do-not-exist)
+1. [Multi-instance has no loop cardinality](#multi-instance-has-no-loop-cardinality)
+1. [A client certificate cannot be sent to the cluster](#a-client-certificate-cannot-be-sent-to-the-cluster)
+1. [Message deduplication lasts as long as the message TTL](#message-deduplication-lasts-as-long-as-the-message-ttl)
+1. [A delivery can be late when its activation is lost on the way](#a-delivery-can-be-late-when-its-activation-is-lost-on-the-way)
+1. [A native image decodes gzip and deflate only](#a-native-image-decodes-gzip-and-deflate-only)
 
 ## A cluster without secondary storage cannot be asked about workflows
 
