@@ -130,6 +130,26 @@ it expires: measured against `camunda/camunda:8.9.16` on 2026-08-27, a two-secon
 seconds later and forgotten after 75.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#message-deduplication-lasts-for-the-message-ttl)
 
+## A delivery can be late when its activation is lost on the way
+
+Activating a job is a round trip, and the cluster locks the job before the worker holds it. Where the request
+it was activated for has ended by then, the job carries a lock for a worker which never saw it. A loaded machine
+is enough for that, or a connection which died while the request waited. Measured against `camunda/camunda:8.9.16`:
+where the gateway notices, it hands the job back to the broker at once and the next poll of that worker gets it,
+25 ms later in the measurement; where it does not notice, the job keeps its lock and returns when the lock runs
+out, 20.2 to 21.1 seconds at a twenty second job timeout.
+
+Nothing is lost. What an application sees is a task delivery which is late by at most the
+[`job-timeout`](Configuration#timeouts-and-worker-settings) of that task, and the CREATED and CANCELED
+notification of a user task can be late the same way, since both travel as listener jobs. Shortening the timeout
+shortens the delay and costs something in return: it is the lock a handler runs under, so below what a handler
+needs it buys a second delivery of work which is still running.
+
+A notification staying away far LONGER than the job timeout has been seen once and is not explained by either
+shape. If you meet it, the question to answer is what the cluster says about the job at that moment: one it still
+reports as `CREATED` was waiting to be fetched and nobody fetched it, while one which is gone reached somebody.
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#a-job-activated-for-a-worker-which-never-saw-it)
+
 ## A native image decodes gzip and deflate only
 
 Apache HttpClient 5, which the adapter talks REST through, can decode zstd and brotli responses where those
