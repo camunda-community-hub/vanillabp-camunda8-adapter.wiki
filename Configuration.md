@@ -245,7 +245,7 @@ the most specific one wins (see
 | `job-timeout` | adapter, module, workflow, task | `PT5M` | how long a delivered job stays locked for the worker. Longer than the worst-case runtime of the handler PLUS the queue in front of it, which is what `max-jobs-active` sizes |
 | `async-task-lock-renewal` | adapter | `PT1H` | how long the lock of a job left open by a `@TaskId` handler is extended for, and with it how often that lock is renewed. It has to sit clearly below `vanillabp.delivery.retention` (seven days, and following `vanillabp.outbox.retention` where you do not set it), because the record of the delivery is what answers the redelivery which renews the lock, and a value which is not below it fails the boot. What an hour costs is one activation, one read of the delivery record and one lock command per open task per window, which is 0,28 per second at 1.000 open tasks and 2,8 per second at 10.000, on the same execution slots your handlers run on |
 | `async-task-max-age-action` | adapter | `report` | what this adapter does with a task VanillaBP reports as older than `vanillabp.delivery.max-task-age` allows. `report` leaves it at that message, `incident` stops renewing the lock and fails the job, so the cluster raises an incident naming the workflow aggregate and the age. See [a task nobody completes](#a-task-nobody-completes) |
-| `retry-backoff` | adapter, module, workflow, task | `PT10S` | how long the cluster waits before it hands a FAILED job out again. Without it the redelivery is immediate, so a handler failing on something which needs a moment (a locked row, a service which is restarting) burns its three retries before the cause has passed, and the incident says nothing about what really happened. Ten seconds leaves a transient cause time to clear and still lets three retries be done within half a minute. Size it against how long the dependency your handlers call needs to come back, not against the length of the handler. A job failed with no retries left carries no backoff, because there is no next attempt to delay. See [when the cluster says it is busy](#when-the-cluster-says-it-is-busy) |
+| `retry-backoff` | adapter, module, workflow, task | `PT10S` | how long the cluster waits before it hands a FAILED job out again. Without it the redelivery is immediate, so a handler failing on something which needs a moment (a locked row, a service which is restarting) burns its three retries before the cause has passed, and the incident says nothing about what really happened. Ten seconds leaves a transient cause time to clear and still lets three retries be done within half a minute. Size it against how long the dependency your handlers call needs to come back, not against the length of the handler. A job failed with no retries left carries no backoff, because there is no next attempt to delay. Your MODEL may name it as well, see [a backoff the model brings](#a-backoff-the-model-brings). See [when the cluster says it is busy](#when-the-cluster-says-it-is-busy) |
 | `fetch-variables` | adapter, module, workflow, task | `derived` | which process variables a worker asks the cluster for. `derived` is the variable holding the workflow aggregate's id, the multi-instance variables of the iterations around the element, and every variable a `@TaskParam` of the served tasks names. `all` is the complete variable scope of the process instance, which is what a Camunda 8 worker gets when it names nothing. This is not a number to size but a switch for one case: a handler reading a variable under a name no `@TaskParam` spells out. Set it at the task level of that one task rather than for the installation. See [what a worker fetches](#what-a-worker-fetches) |
 | `shutdown-grace` | adapter | `PT20S` | how long a shutdown waits before the client is closed: for the handlers this adapter still has inside the application, and for its workers to be released by the cluster, which can take up to `request-timeout` and is what keeps the next start from waiting for a lock (see [after a restart](#what-a-restart-costs-the-application-which-starts-next)). Longer than an ordinary handler and below the shutdown budget of whatever runs the application, so VanillaBP is never the reason a container is killed: Spring Boot's `spring.lifecycle.timeout-per-shutdown-phase` and Kubernetes' `terminationGracePeriodSeconds` both default to 30 seconds, and raising the grace above them means raising those too. `PT0S` switches the waiting off. See [a restart while work is in flight](#a-restart-while-work-is-in-flight) |
 | `health-timeout` | adapter | `PT2S` | how long the health endpoint waits for the cluster to answer its topology request. The check runs on the thread serving the health request, and whatever polls that endpoint has a timeout of its own: Kubernetes' readiness probe defaults to one second and gives up after three failures, so a check waiting longer than the probe turns a slow cluster into a failing probe without ever reporting DOWN. Two seconds is far above the round trip to a healthy cluster and below what a probe is willing to wait. The client's own `request-timeout` is deliberately not reused: ten seconds is right for a command carrying work and wrong for a question about liveness. `PT0S` switches the check off, and the adapter then reports UNKNOWN saying so. See [what an operator gets to see](#what-an-operator-gets-to-see) |
@@ -299,6 +299,45 @@ vanillabp:
 **A job type has exactly one timeout.** Workers subscribe by job type, so if the SAME task definition appears with
 DIFFERENT resolved job timeouts within one module, the startup fails with a guiding message. Give the definitions
 distinct names or align the timeouts.
+
+### A backoff the model brings
+
+There is a second place `retry-backoff` can be written, and it is the BPMN model: a task header named
+`retryBackoff` on the element, carrying an ISO-8601 duration. VanillaBP 1 read it, VanillaBP 2 reads it
+again, and a model which has one needs no change.
+
+```xml
+<bpmn:serviceTask id="assessRisk">
+  <bpmn:extensionElements>
+    <zeebe:taskDefinition type="assessRisk" />
+    <zeebe:taskHeaders>
+      <zeebe:header key="retryBackoff" value="PT30S" />
+    </zeebe:taskHeaders>
+  </bpmn:extensionElements>
+</bpmn:serviceTask>
+```
+
+The header is read from the JOB, not from the model while deploying. A Camunda 8 job carries the headers of
+the element it comes from, so the adapter scans nothing, and the value holds for process versions this
+application never deployed - which is exactly the situation of an application arriving from version 1.
+
+**Which of the two wins.** The more specific statement does, and the header is a statement about one single
+task: it beats `retry-backoff` at the workflow, the workflow-module and the adapter level. Against the task
+level of `retry-backoff` it loses, because between two statements of the same reach the one you can change
+without deploying wins. Where both are set and differ, one INFO line per element says which value the cluster
+gets and where it came from.
+
+That is also the choice between the two ways. The header travels with the model and stands where the modeller
+sees the task; changing it means deploying the model, and on Camunda 8 a changed model is a **new process
+version**, which running instances do not move to. The property costs a restart and no new version. So: to
+turn the value in operation, configure it; to keep it with the process, model it.
+
+A header which is not an ISO-8601 duration is a typo, and it is treated as one. The adapter warns once per
+element - naming the workflow module, the BPMN process, the element and the value - and the configured value
+applies. Version 1 answered the same typo with a backoff of zero, which reads like "no backoff wanted" and
+hands the failed job out again at once. The warning comes when a job of that element fails and not while the
+application boots, because a model deployed long ago cannot be corrected by the boot which would complain
+about it.
 
 ### What a worker fetches
 
@@ -713,6 +752,9 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   [Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows).
 - **Conditional start events do not exist in Camunda 8**, and a model carrying one is rejected by the cluster
   while deploying.
+- **One task header is read**, `retryBackoff` on the element, which names the backoff of that one task,
+  see [a backoff the model brings](#a-backoff-the-model-brings). Every other task header of your model is
+  yours and the adapter ignores it.
 
 ## The versions this cluster still holds
 
