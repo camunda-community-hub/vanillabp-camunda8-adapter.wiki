@@ -118,13 +118,14 @@ page to hand to whoever unlocks endpoints in your setup.
 Camunda 8 delivers work by polling job workers, and this adapter opens several of them per adapter id: one per task
 definition, one per user-task lifecycle listener, one per start event the cluster fires itself, and one per process
 whose end is reported. All of them share the execution slots of that adapter id, and that has consequences your handlers
-live with [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#7-the-adapter-chooses-how-many-handlers-run-at-once):
+live with [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free):
 
 - a `@WorkflowTask` method owns one slot for as long as it runs, from the transaction VanillaBP opens to the commit;
 - every worker of one adapter id draws from the same slots, across every workflow module that adapter serves, so
   blocking inside a handler slows down work that has nothing to do with it;
-- with the 8.8 client a blocked slot also stops that adapter from polling at all, and the jobs then wait in the
-  broker where no client-side metric sees them. That is why the default is four slots and not one;
+- while every slot is busy the workers of that adapter stop asking for work, on purpose: a job they could not run
+  would only wait in front of the slots and spend the lock it was handed out with, so it stays in the cluster
+  where another instance of your application can take it;
 - the number to size those slots against is the database connection pool, not the CPU: each running handler holds a
   connection for the length of its transaction.
 

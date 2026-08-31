@@ -345,10 +345,15 @@ reported. It covers every workflow module the adapter serves as well, so blockin
 local decision.
 
 The default is four slots on four platform threads. The Camunda client's own default is one, and one is too few
-for a reason beyond throughput: on the 8.8 client that single thread also schedules the polls of every worker, so
-a handler which blocks stops the adapter from asking the cluster for work at all, and no client-side signal shows
-it. Measured against a real cluster, an unrelated job of another worker waited 8 seconds behind a blocking handler
-with one thread, and 13 milliseconds with four.
+for a reason beyond throughput: nothing passed a number through, and on the 8.8 client that single thread also
+scheduled the polls of every worker, so a handler which blocked stopped the adapter from asking the cluster for
+work at all, and no client-side signal showed it. Measured against a real cluster, an unrelated job of another
+worker waited 8 seconds behind a blocking handler with one thread, and 13 milliseconds with four.
+
+The number counts handlers, not threads shared with anything else. Whichever mode you configure, the adapter hands
+the client an executor of its own which schedules the polls on threads no handler can occupy. The 8.9 client keeps
+the two apart by itself and the 8.8 client does not, and doing it in the adapter means an application behaves the
+same on every line and can move between them without re-reading this page.
 
 Size the number against your database connection pool rather than against the CPU. Every running handler holds a
 connection for the length of VanillaBP's transaction, and the usual pools are ten (Hikari) or twenty (Agroal)
@@ -365,14 +370,30 @@ vanillabp:
 At startup the adapter logs one line per adapter id naming the execution model, the number of slots,
 `max-jobs-active` and the default `job-timeout`, because those four together are the sizing decision.
 
+### A worker asks for work only while a slot is free
+
+Your handlers holding every slot means your application has no capacity, and a job fetched then would sit in front
+of the slots and spend the lock it was handed out with. So a worker of this adapter polls while a slot is free and
+waits when none is. The job stays at the cluster meanwhile, where another instance of your application can take
+it, and it is not late by more than the moment a slot needs to become free.
+[(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free)
+
+Asking is not the same as being answered, and that is the one gap. A worker's request sits at the gateway for
+`request-timeout` and is answered the moment a job appears, so a request which was already parked when your last
+slot filled still brings its batch. What the rule stops is the asking again, which is what turns one batch into a
+queue.
+
+Two more things it deliberately leaves alone. A worker whose handler just finished tops itself up right away,
+which is the one case where fetching more is exactly right. And the rule decides how often work is fetched, never
+how much one fetch brings - that is `max-jobs-active`, and what it does and does not bound is under
+[timeouts and worker settings](#timeouts-and-worker-settings).
+
 ### Virtual threads
 
-`worker-threads: virtual` runs each handler on a virtual thread. The adapter then hands the client an executor of
-its own: a small pool of platform threads for the timing, a virtual thread per handler for the work. On the 8.8
-line that is worth having by itself, since a blocking handler can no longer starve the polling; the 8.9 client
-separates the two on its own.
+`worker-threads: virtual` runs each handler on a virtual thread instead of on a pool of platform threads. Nothing
+else about the mode differs: the timing runs on threads of its own either way, and so does the rule above.
 
-Virtual threads have no limit, and the client's limit counts per worker, so the executor is bounded by
+Virtual threads have no limit, and the client's limit counts per worker, so the mode is bounded by
 `worker-threads-bound`. Its default is the same four the platform mode would have used, which means switching the
 mode changes how threads are made and not how much runs at once.
 
@@ -392,7 +413,7 @@ the most specific one wins (see
 |---|---|---|---|
 | `worker-threads` | adapter | `4` | how many handlers of this adapter id run at once, as a number of platform threads or the literal `virtual`. Size it against the connection pool, see [above](#how-many-handlers-run-at-once) |
 | `worker-threads-bound` | adapter | `4` | how many handlers run at once while `worker-threads` is `virtual`. It defaults to the number the platform mode would have used, so the mode is a decision about threads and not about load. Configuring it without `virtual` fails the boot, because it would be ignored |
-| `max-jobs-active` | adapter | eight per slot, at most `32` | how many jobs ONE worker holds while its handlers work them off. At four slots that is the client's familiar 32; at one slot it scales down to 8, so the last job of a batch waits for seven handler runtimes instead of thirty-one. Camunda's rule is `max-jobs-active < slots × (job-timeout / average handler runtime)`. A value below the slot count fails the boot: some slots could never be busy |
+| `max-jobs-active` | adapter | eight per slot, at most `32` | how many jobs ONE worker holds while its handlers work them off. It bounds that worker's queue and nothing beyond it: the client activates at most this many minus what it has not finished, and asks for more once that is down to thirty percent of it. The workers of one adapter id share the execution slots, so this number times the number of your workers is what could stand in front of them - which is why they only ask while a slot is free, see [above](#a-worker-asks-for-work-only-while-a-slot-is-free). At four slots the default is the client's familiar 32; at one slot it scales down to 8, so the last job of a batch waits for seven handler runtimes instead of thirty-one. Camunda's rule is `max-jobs-active < slots × (job-timeout / average handler runtime)`. A value below the slot count fails the boot: some slots could never be busy |
 | `job-timeout` | adapter, module, workflow, task | `PT5M` | how long a delivered job stays locked for the worker. Longer than the worst-case runtime of the handler PLUS the queue in front of it, which is what `max-jobs-active` sizes |
 | `async-task-lock-renewal` | adapter | `PT1H` | how long the lock of a job left open by a `@TaskId` handler is extended for, and with it how often that lock is renewed. It has to sit clearly below `vanillabp.delivery.retention` (seven days, and following `vanillabp.outbox.retention` where you do not set it), because the record of the delivery is what answers the redelivery which renews the lock, and a value which is not below it fails the boot. What an hour costs is one activation, one read of the delivery record and one lock command per open task per window, which is 0,28 per second at 1.000 open tasks and 2,8 per second at 10.000, on the same execution slots your handlers run on |
 | `async-task-max-age-action` | adapter | `report` | what this adapter does with a task VanillaBP reports as older than `vanillabp.delivery.max-task-age` allows. `report` leaves it at that message, `incident` stops renewing the lock and fails the job, so the cluster raises an incident naming the workflow aggregate and the age. See [a task nobody completes](#a-task-nobody-completes) |
@@ -864,13 +885,12 @@ number while jobs wait means the application is the bottleneck, and raising `wor
 Slots idle while the delivery counter of the platform stays flat means the cluster has nothing for you, or the
 workers are not subscribed to what it has.
 
-The last two gauges exist only in the virtual-thread mode, where the adapter owns the bound
-(`worker-threads: virtual`). In the platform-thread mode the client owns its pool and does not report what it does
-with it, so those two are absent rather than guessed. `vanillabp.camunda8.execution.slots.configured` is there in
-both modes.
+All three are there in both execution models, the adapter owning the executor in each of them. An adapter you
+left unconfigured has no client and therefore no executor; there only
+`vanillabp.camunda8.execution.slots.configured` is published and the other two are absent rather than guessed.
 
 None of these five costs anything to read. The counters are incremented by the client as it works, and the gauges
-read a semaphore this adapter holds in memory, so what you collect is the value at that instant however often you
+read what this adapter holds in memory, so what you collect is the value at that instant however often you
 collect it. That matters because VanillaBP promises it generally: a metric whose value would cost a query is held
 for `vanillabp.metrics.gauge-cache` instead of being measured on every collection, which is described under
 [looking is free](https://github.com/vanillabp/adapter-platform-integration/wiki/Observability#looking-is-free).
