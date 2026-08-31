@@ -188,3 +188,14 @@ Snapshots carry no suffix yet: until the first release they are `2.0.0-SNAPSHOT`
 The adapter uses the plain Java client `io.camunda:camunda-client-java`, **not** Camunda's Spring SDK / Spring
 Zeebe: VanillaBP does the platform wiring and configuration itself, so a client carrying its own platform
 integration would conflict with it. (The deprecated `io.camunda:zeebe-client-java` is avoided on purpose.)
+
+The threads that client runs on come from the adapter rather than from the client, on every release line. It hands
+the client an executor which keeps two things apart: the handlers, of which as many run at once as there are
+execution slots, and the timing of the polls, which no handler can occupy. Two things follow, and both are worth
+knowing before you tune anything. A blocked handler never stops the adapter from asking the cluster for work, which
+on the 8.8 line it used to do because that client gives one executor both roles. And a worker asks for work only
+while a slot is free, so a job is not fetched into a queue where it would spend the lock it was handed out with.
+
+How many slots there are, what a blocked one costs, and where the rule reaches its limits is on the
+[configuration page](Configuration#how-many-handlers-run-at-once); why it is built this way is
+[decision 18](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free).
