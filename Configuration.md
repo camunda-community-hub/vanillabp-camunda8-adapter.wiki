@@ -204,7 +204,9 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   deploy unchanged. Where you use
   [correlation ids](https://github.com/vanillabp/adapter-platform-integration/wiki/Message-correlation#correlation-ids-several-occurrences-of-the-same-message),
   model the expression explicitly: the id becomes the message's correlation key, and the injected default targets
-  the aggregate ID.
+  the aggregate ID. Without an id every occurrence of that message name waiting in the workflow subscribes with
+  the same correlation key, the aggregate's ID, and the cluster decides which of them the published message
+  reaches. Where more than one can wait at once, pass a correlation id rather than relying on that decision.
 - **A correlation is checked against the MODEL before your transaction commits**, not against the cluster. The
   message name has to be declared by a BPMN model of that workflow module which this application version deployed;
   a name no model declares fails where you called `correlateMessage`, which catches the typo and the message
@@ -632,16 +634,33 @@ means completing or cancelling the task and retrying the job there. Camunda 7 an
 to renew and therefore nothing to add beyond the report.
 
 **A job key is unique inside ONE cluster, and that has one consequence worth knowing.** VanillaBP remembers a
-processed delivery under a key which starts with the adapter id, so two adapter ids never share an identity - a
-migration between two clusters, which is exactly two differently configured `camunda8` adapter ids, is safe even
-though both clusters hand out the same job keys. What is NOT safe is keeping one adapter id while REPLACING its
-cluster: a rebuilt cluster (a restore, a freshly created environment) starts its keys over, so a record of the old
-cluster can answer a delivery of the new one and that task is silently skipped. When you replace a cluster, delete
-the records of that adapter id: every one of them carries it at the front of its key, so
-`DELETE FROM VANILLABP_TASK_DELIVERY WHERE DELIVERY_KEY LIKE 'my-c8|%'` respectively the same prefix on `_id` in the
-collection `vanillabp-task-deliveries` - and where only that one adapter writes to the table, emptying it does the
-job as well. The records are hints about work which is already committed, so losing them costs nothing but the
-deduplication window.
+processed delivery under the adapter id together with the job key the cluster gave it, so two adapter ids never share
+an identity - a migration between two clusters, which is exactly two differently configured `camunda8` adapter ids,
+is safe even though both clusters hand out the same job keys. What is NOT safe is keeping one adapter id while
+REPLACING its cluster: a rebuilt cluster (a restore, a freshly created environment) starts its keys over, so a record
+of the old cluster can answer a delivery of the new one and that task is silently skipped.
+
+When you replace a cluster, delete the records of that adapter id. Both stores keep it in a field of its own, which
+is what the statement matches:
+
+```sql
+DELETE FROM VANILLABP_TASK_DELIVERY WHERE ADAPTER_ID = 'my-c8'
+```
+
+```js
+db['vanillabp-task-deliveries'].deleteMany({ adapterId: 'my-c8' })
+```
+
+Do not match the key instead. It reads `<adapter id>|<workflow module>|<process>|<event>|<delivery id>` only while it
+stays within 512 characters; a longer one is stored as `sha256:` followed by the digest of the whole key, so a row
+beginning with `sha256:` is a key which did not fit rather than a damaged record. A `LIKE 'my-c8|%'` therefore misses
+exactly the records belonging to the longest identifiers, which is not a random sample of the table.
+
+One case the column does not cover: a record written before `ADAPTER_ID` existed has none, and those rows answer to
+`ADAPTER_ID IS NULL` respectively `{ adapterId: null }`. Nothing can attribute them any more, so where this adapter
+is the only one writing to the table, empty it and be done; where several write to it, the key prefix is all there is
+for those rows, with the miss above. The records are hints about work which is already committed, so losing them
+costs nothing but the deduplication window.
 
 A job whose handler failed - and a failed commit counts, for instance because another branch of the workflow
 changed the workflow aggregate in between
