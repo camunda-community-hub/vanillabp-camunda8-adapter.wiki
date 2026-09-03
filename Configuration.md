@@ -11,6 +11,8 @@ the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillab
    The authentication modes a cluster offers, and which keys each of them needs.
 1. [The BPMN model for Camunda 8](#the-bpmn-model-for-camunda-8)<br>
    What your model has to carry so this cluster wires it, and what the adapter injects for you.
+1. [Decision tables](#decision-tables)<br>
+   How a business rule task finds the decision your module brought, and what the result looks like to your code.
 1. [What reaches the cluster](#what-reaches-the-cluster)<br>
    The shared values as process variables, and what a worker fetches back.
 1. [Keeping workflow modules apart](#keeping-workflow-modules-apart)<br>
@@ -229,6 +231,61 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
 - **One task header is read**, `retryBackoff` on the element, which names the backoff of that one task,
   see [a backoff the model brings](#a-backoff-the-model-brings). Every other task header of your model is
   yours and the adapter ignores it.
+
+## Decision tables
+
+Put the `.dmn` files of your workflow module next to its BPMN files, below
+`<module>/processes/<adapter id>`, and the boot deploys them with the processes: one `DeployResourceCommand`, one
+tenant, one version step for process and decision together. Nothing has to be deployed by hand, and no property
+switches it on.
+
+A business rule task then names the decision it calls:
+
+```xml
+<bpmn:businessRuleTask id="rate">
+  <bpmn:extensionElements>
+    <zeebe:calledDecision decisionId="creditRating" resultVariable="rating" />
+  </bpmn:extensionElements>
+</bpmn:businessRuleTask>
+```
+
+The cluster evaluates it, so no `@WorkflowTask` method is expected for that task - a business rule task carrying a
+`zeebe:taskDefinition` instead is an ordinary VanillaBP task and is wired like a service task.
+
+What comes back is a variable of the workflow, and reading it in Java needs no DMN knowledge: an input mapping on
+the following task and a `@TaskParam` parameter.
+
+```xml
+<bpmn:serviceTask id="record">
+  <bpmn:extensionElements>
+    <zeebe:taskDefinition type="recordRating" />
+    <zeebe:ioMapping>
+      <zeebe:input source="=rating" target="rating" />
+    </zeebe:ioMapping>
+  </bpmn:extensionElements>
+</bpmn:serviceTask>
+```
+
+```java
+@WorkflowTask(taskDefinition = "recordRating")
+public void recordRating(
+    final Order order,
+    @TaskParam("rating") final String rating) {
+
+  order.setRating(rating);
+
+}
+```
+
+Where the decision only steers the model, a gateway condition reads the variable and no Java code is involved.
+
+Under
+[`name-clash-avoidance: use-prefix`](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-modules#how-name-clashes-are-avoided)
+the decision ids of your files are rewritten like the process ids, and the `decisionId` of the tasks calling them
+is rewritten with them, so both keep naming the same decision. A `decisionId` given as a FEEL expression stays
+untouched, and a task pointing at a decision your module does NOT deploy breaks under that mode: the reference is
+renamed here, the decision in the cluster is not. Deploy the decision with the module, or stay with the tenant
+isolation of `by-adapter`.
 
 ## What reaches the cluster
 
