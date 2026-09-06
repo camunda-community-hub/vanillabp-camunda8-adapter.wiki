@@ -209,6 +209,16 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   the aggregate ID. Without an id every occurrence of that message name waiting in the workflow subscribes with
   the same correlation key, the aggregate's ID, and the cluster decides which of them the published message
   reaches. Where more than one can wait at once, pass a correlation id rather than relying on that decision.
+  The aggregate the injected expression points at is the aggregate of a process your application serves. A
+  BPMN process none of your `@WorkflowService` classes claims has none, so there is nothing to inject there,
+  and Camunda 8 accepts no message catch element whose message carries no `zeebe:subscription`: it rejects the
+  whole file over it, the process you do serve included. Such a file is therefore refused while your
+  application starts, before any element of it was rewritten. The message names the file, the process and the
+  element, and it names the two ways out: model the correlation key of that message, or take `isExecutable`
+  off a process nothing is meant to run. What VanillaBP will not do is write a stand-in into a process it does
+  not serve. A process nothing serves whose message carries a correlation key deploys with the rest of the
+  file, and what such a process costs you is written down
+  [on the platform's page](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-process-in-the-file-which-nothing-serves).
 - **A correlation is checked against the MODEL before your transaction commits**, not against the cluster. The
   message name has to be declared by a BPMN model of that workflow module which this application version deployed;
   a name no model declares fails where you called `correlateMessage`, which catches the typo and the message
