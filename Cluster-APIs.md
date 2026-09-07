@@ -16,7 +16,7 @@ commands which create something.
 1. [What your code triggers](#what-your-code-triggers)<br>
    Which call each operation of the `ProcessService` becomes.
 1. [What goes through the search API](#what-goes-through-the-search-api)<br>
-   The five features which need secondary storage, and what happens without it.
+   The reads which need a cluster the adapter can search, which is every cluster it serves.
 1. [What the adapter never calls](#what-the-adapter-never-calls)<br>
    The endpoints you can leave locked.
 
@@ -70,9 +70,10 @@ be a job somebody keeps asking about.
 
 ## What goes through the search API
 
-These need a cluster WITH secondary storage. Without it each of them degrades in its own way, described in
-[Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows), which also explains
-when the adapter finds out and why a credential without read permission looks the same to it.
+These are the reads the adapter needs a searchable cluster for, and the reason it
+[requires one](Deviations#the-cluster-has-to-be-one-the-adapter-can-search) rather than
+offering half of them. Whoever unlocks endpoints in your setup needs the search API among them, for process
+instances, process definitions, jobs, user tasks, element instances and incidents.
 
 | What VanillaBP does | Client call | When |
 |---|---|---|
@@ -89,10 +90,10 @@ asks which BPMS holds the workflow of this aggregate, and on Camunda 8 the only 
 the process instance carrying the aggregate's ID as a variable, because Camunda 8 has no business key. The same
 probe runs before completing or canceling a task and before the viewer reads anything.
 
-Without secondary storage that probe answers optimistically that the workflow is active, says so once as a warning
-and publishes the message anyway. That is fine while Camunda 8 is the only BPMS of the application. In a
-[BPMS migration](https://github.com/vanillabp/adapter-platform-integration/wiki/BPMS-migration) it is not, because
-an optimistic yes routes the message to the wrong engine.
+So a setup which unlocked the message endpoint and left the search API locked correlates nothing, and it is the
+first thing to look at where a message never arrives. The adapter does not get that far, though: it asks the
+cluster whether it answers searches at all before it deploys anything, and a cluster which does not is refused
+there.
 
 ## What the adapter never calls
 

@@ -5,6 +5,14 @@ This adapter connects a [VanillaBP](https://www.vanillabp.io) business applicati
 the Camunda API. Camunda 8 is a **remote, eventually consistent** engine: it cannot join your database
 transaction, so VanillaBP's two-phase start and its transaction outbox apply.
 
+**The cluster has to be one this adapter can search.** Everything VanillaBP asks about a running workflow is a
+search, so the cluster brings secondary storage (`camunda.data.secondary-storage.type`) and the credentials you
+configure may read what the adapter asks for. A cluster which refuses is refused back, with a message naming both
+reasons while the application deploys, see
+[The cluster has to be one the adapter can search](Deviations#the-cluster-has-to-be-one-the-adapter-can-search).
+A SaaS cluster has all of it; a self-managed one started from the stock image with
+`CAMUNDA_DATA_SECONDARYSTORAGE_TYPE=none` does not.
+
 Everything not specific to Camunda 8 (workflow modules, workflow aggregates, the `@WorkflowTask` contract, BPMS
 migration, Spring Boot / Quarkus setup) is documented in the
 **[VanillaBP wiki](https://github.com/vanillabp/adapter-platform-integration/wiki)**. Read that first. This wiki
@@ -114,10 +122,8 @@ Because Camunda 8 is remote, the application also needs a **phase-two outbox**. 
 JDBC and MongoDB setups; see
 [Configure the transaction outbox](https://github.com/vanillabp/adapter-platform-integration/wiki/Spring-Boot-integration#configure-the-transaction-outbox).
 
-**Give the cluster its secondary storage.** Several operations need the cluster's query API, and without it they
-degrade or fail, see [Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows).
-Which calls those are, and every other call this adapter makes, is listed on [Cluster APIs](Cluster-APIs) - the
-page to hand to whoever unlocks endpoints in your setup.
+Which calls the adapter makes is listed on [Cluster APIs](Cluster-APIs), the page to hand to whoever unlocks
+endpoints in your setup. The search API has to be among them, for the reason at the top of this page.
 
 ## What a handler may assume about its thread
 

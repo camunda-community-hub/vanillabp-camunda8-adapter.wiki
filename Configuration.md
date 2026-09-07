@@ -22,9 +22,9 @@ the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillab
 1. [Timeouts and worker settings](#timeouts-and-worker-settings)<br>
    Every timing key of the workers, what each one decides, and where a task-scoped value applies.
 1. [Boot behavior](#boot-behavior)<br>
-   What the adapter does with a cluster which is not there yet when your application starts.
+   What the adapter does with a cluster which cannot be searched, and with one which is not there yet.
 1. [Several clusters side by side](#several-clusters-side-by-side)<br>
-   Two adapter ids of this type in one application, and what two ids on one cluster need.
+   Two adapter ids of this type in one application, and what two ids on one cluster cost.
 1. [What an operator gets to see](#what-an-operator-gets-to-see)<br>
    The meters this adapter adds and the health check which asks the cluster.
 1. [The versions this cluster still holds](#the-versions-this-cluster-still-holds)<br>
@@ -234,8 +234,8 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
 - **Versions** made of numbers work against any cluster: the cluster counts them upwards per process id and every
   activated job carries the version its instance runs on. A boundary of
   [`@WorkflowTask(version = ...)`](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#versions-of-a-process)
-  may also name the model's `zeebe:versionTag`, which needs the cluster's query API, see
-  [Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows).
+  may also name the model's `zeebe:versionTag`, which the adapter reads by searching the cluster, see
+  [The cluster has to be one the adapter can search](Deviations#the-cluster-has-to-be-one-the-adapter-can-search).
 - **Conditional start events do not exist in Camunda 8**, and a model carrying one is rejected by the cluster
   while deploying.
 - **One task header is read**, `retryBackoff` on the element, which names the backoff of that one task,
@@ -312,9 +312,9 @@ transition of a user task that stays in the cluster, and the aggregate state rea
 of that user task.
 
 `ProcessService#aggregateChanged(aggregate)` pushes on its own, for the process instance respectively for the scope
-a task runs in. It needs the cluster's query API, see
-[Deviations](Deviations#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows); where that is not
-available, model a task the workflow waits at, whose completion pushes the shared values as well.
+a task runs in. Camunda 8 addresses variables by keys only, so the adapter has to locate the workflow first, which
+is one of the reasons it requires a cluster it can search, see
+[The cluster has to be one the adapter can search](Deviations#the-cluster-has-to-be-one-the-adapter-can-search).
 
 Independent of the annotations, the **workflow aggregate's ID is always written** as a process variable named after
 the aggregate's ID attribute. Camunda 8 has no business key, so that variable is how VanillaBP finds the workflow
@@ -395,13 +395,11 @@ migration has one) is not stopped by the cluster either. VanillaBP therefore com
 claims a workflow or a task, which is what keeps a message for an old workflow from being published under the new
 name where nobody waits for it.
 
-Two consequences for such a setup:
-
-- **the cluster needs secondary storage.** Mapping a task key to its scope is a query-API question, and without an
-  answer the two ids are indistinguishable. An application configuring them on a cluster without it does not boot,
-  and the message says so. One Camunda 8 adapter is not affected and keeps working without the query API,
-- **it costs one query-API read per election of a task**, and only where a second id shares the cluster. An
-  application with one Camunda 8 adapter pays nothing.
+One consequence for such a setup: **it costs one search per election of a task**, and only where a second id
+shares the cluster. An application with one Camunda 8 adapter pays nothing for it. That mapping of a task key to
+its scope is a search like any other, and a cluster which serves none is refused while the adapter deploys anyway,
+whether one adapter id addresses it or two, see
+[The cluster has to be one the adapter can search](Deviations#the-cluster-has-to-be-one-the-adapter-can-search).
 
 Where each adapter id has a cluster of its own, none of this applies: keys cannot be confused across clusters.
 
@@ -889,6 +887,23 @@ Every configured adapter instance's connection configuration is validated **at s
 Messages name property KEYS only. Values, especially credentials like `client-secret`, are never echoed. Using an
 unconfigured adapter at runtime keeps a guiding failure message as a backstop.
 
+### A cluster which cannot be searched
+
+Everything the connection checks above look at is configuration, so they run before anything is reached. Whether
+the cluster answers a SEARCH is a question for the cluster itself, and it is asked while a workflow module deploys,
+after the start has waited for its cluster. A cluster which refuses ends the boot there, with a message naming both
+reasons and both ways out, see
+[The cluster has to be one the adapter can search](Deviations#the-cluster-has-to-be-one-the-adapter-can-search).
+The order matters: a cluster which is merely booting alongside your application answers nothing yet and must not
+be mistaken for one which refuses, which is why the wait comes first and the question after it.
+
+The `deployment-failure` policy above applies to this refusal like it does to a failed deployment, which is what
+lets an application migrate AWAY from a cluster like that: the new BPMS serves the workflows, the old adapter warns
+and serves nothing. The next start then asks for one more property, because an adapter which deployed nothing
+cannot answer the BPMS election either: a workflow module serving both adapters needs
+`vanillabp.workflow-modules.<id>.election.guessing-adapters: ACCEPTED`, and the message naming it comes from
+VanillaBP's own election check.
+
 ### A cluster which is not there yet
 
 Building the client contacts nothing, so an application boots past a cluster which is down. What
@@ -1004,13 +1019,10 @@ Every answer names the adapter id and the address, so the endpoint alone tells y
 
 The [startup check of older versions](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#the-versions-your-bpms-still-holds)
 asks the cluster which versions of a process it holds, reads the model of each older one
-and counts the workflows still running on it. All three go through the query API, so they
-need a cluster WITH secondary storage - the same condition as version tags and the
-awareness probe. [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#13-a-start-asks-the-cluster-for-numbers-and-asks-as-many-of-them-on-the-last-day-as-on-the-first)
-
-Without it the adapter says so once per process and the check stays off: nothing is
-reported about older versions, and `outfaded-versions` still applies, it just cannot tell
-you how many workflows it leaves behind.
+and counts the workflows still running on it. All three are searches, which is one of the
+reasons this adapter requires a cluster it can search, and they are the reason a start asks
+as many questions on the last day as on the first.
+[(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#13-a-start-asks-the-cluster-for-numbers-and-asks-as-many-of-them-on-the-last-day-as-on-the-first)
 
 Deleting a process definition ends what is reported about it. Camunda 8 does not really
 remove a deleted definition, it marks it `DELETED` and keeps answering searches with it,
@@ -1035,9 +1047,8 @@ definitions your `@WorkflowTask` methods serve for each of them, and composes th
 composed the ones it deployed. The log of every start says which workers were opened for which declared id, or that
 none were needed.
 
-Composing those names is not the same as reading them off the models the cluster holds, and the adapter composes
-because reading needs the query API while `use-prefix` is exactly the mode an application reaches for when its
-cluster has no tenants.
+Composing those names is not the same as reading them off the models the cluster holds, and composing is what the
+adapter does today.
 [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#19-the-workers-of-a-declared-process-id-are-composed-from-what-the-application-serves)
 What that costs shows in two places you want to know about before you delete the old BPMN file.
 

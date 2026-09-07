@@ -7,7 +7,7 @@ Everything not listed here works as the [VanillaBP wiki](https://github.com/vani
 describes it. The two-phase start and the at-least-once dispatch are not deviations but what a remote BPMS looks
 like in VanillaBP.
 
-1. [A cluster without secondary storage cannot be asked about workflows](#a-cluster-without-secondary-storage-cannot-be-asked-about-workflows)
+1. [The cluster has to be one the adapter can search](#the-cluster-has-to-be-one-the-adapter-can-search)
 1. [An operation on a workflow this node never touched may not find it](#an-operation-on-a-workflow-this-node-never-touched-may-not-find-it)
 1. [`cancelUserTask` is not supported](#cancelusertask-is-not-supported)
 1. [`@TaskEvent CANCELED` is not delivered for service tasks](#taskevent-canceled-is-not-delivered-for-service-tasks)
@@ -19,39 +19,31 @@ like in VanillaBP.
 1. [A delivery can be late when its activation is lost on the way](#a-delivery-can-be-late-when-its-activation-is-lost-on-the-way)
 1. [A native image decodes gzip and deflate only](#a-native-image-decodes-gzip-and-deflate-only)
 
-## A cluster without secondary storage cannot be asked about workflows
+## The cluster has to be one the adapter can search
 
-Finding a workflow by its aggregate's ID is a query-API search, and a cluster without secondary storage has no
-query API. Five things depend on it, and each degrades differently:
-
-- **the awareness probe** answers optimistically with a one-time WARN, which is fine while Camunda 8 is the only
-  BPMS. In a [migration setup](https://github.com/vanillabp/adapter-platform-integration/wiki/BPMS-migration) a
-  wrong "yes" would route the operation to the wrong BPMS, and VanillaBP does not let it come to that: the adapter
-  reports that it cannot locate workflows, and a workflow module which prioritizes it next to another adapter ends
-  the boot with a message naming the ways out (one of them is accepting the routing by list order);
-- **`aggregateChanged`** fails with a guiding message instead of pretending the push happened. Completing a task
-  pushes the shared values as well, so a task the workflow waits at is the way out;
-- **version boundaries naming a `zeebe:versionTag`** match nothing, reported once. Boundaries made of numbers keep
-  working;
-- **the viewer** reports the definitions this application version deployed plus a `null` element history, the
-  SPI's documented "not supported by the underlying BPMS";
-- **two adapter ids on ONE cluster** do not boot at all, which is the one case that does not degrade quietly. Keys
-  are unique per cluster, so telling the two scopes apart is a query-API question, and the startup says so naming
-  both ids. This is the setup a migration from tenants to prefixes uses, see
-  [Two adapter ids on one cluster](Configuration#two-adapter-ids-on-one-cluster). A single Camunda 8 adapter id is
-  not affected.
-
-Configure secondary storage for the cluster and all five work. Which calls search and which do not is listed on
+This is a requirement rather than a deviation, and it is listed here because it used to be one. Finding a workflow
+by its aggregate's ID is a search, and so is everything the viewer and the version catalog ask. A cluster started
+without secondary storage answers none of them, and neither does one whose credentials may not read what the
+adapter asks for. The adapter says so while it deploys a workflow module and the boot ends there, instead of
+running on with a second answer behind every question. Which calls search and which do not is listed on
 [Cluster APIs](Cluster-APIs); the one which surprises people is message correlation, where publishing the message
 needs no search but locating the workflow before it does.
 
-The adapter finds out once, while it starts processing a workflow module: it searches for one item and keeps the
-answer for the rest of the run. So a search failing later is not read as "this cluster has no query API" but as
-what it is, an outage, and the adapter reports the cluster as unavailable instead of quietly answering
-optimistically. Note that a cluster refuses a search with the same answer when your credentials are not allowed to
-read what the adapter asks for, and nothing in that answer separates the two. The adapter therefore names both
-possibilities in every message about this state, and the second one is worth checking when a cluster you know has
-secondary storage still says it cannot be searched.
+What you get from the start where a cluster refuses is one message naming the adapter, both reasons a cluster has
+for refusing, what to do about each of them, and what the adapter would not be able to do. An adapter which is not
+the first-priority adapter of a workflow module and carries
+[`deployment-failure: warn`](Configuration#boot-behavior) boots degraded with a warning instead - the way out for
+Camunda 8 as the OLD BPMS of a
+[migration](https://github.com/vanillabp/adapter-platform-integration/wiki/BPMS-migration) away from such a
+cluster. That takes one more property, and the next start asks for it: an adapter which deployed nothing cannot
+answer the BPMS election either, so a workflow module serving two adapters also needs
+`vanillabp.workflow-modules.<id>.election.guessing-adapters: ACCEPTED`.
+
+The reason both are named every time: a cluster refuses a search with the same answer whether it has no secondary
+storage or whether your credentials are not allowed to read what the adapter asks for, and nothing in that answer
+separates the two. So the credentials are the thing to check where a cluster you know has secondary storage still
+says it cannot be searched, and they are what to suspect where an application which ran for weeks suddenly reports
+searches as an outage.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#what-needs-a-cluster-which-can-be-searched)
 
 ## An operation on a workflow this node never touched may not find it
