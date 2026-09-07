@@ -1019,6 +1019,41 @@ so this adapter asks for definitions in the state `ACTIVE` only
 Deleting the version nobody serves any more is therefore a remedy which works, from the
 next start on.
 
+### A process id you declare without a model
+
+Renaming a BPMN process leaves its old id in the cluster, with every version ever deployed under it and with the
+workflows still running on them, and
+`@WorkflowService(secondaryBpmnProcesses = @BpmnProcess(bpmnProcessId = "<old id>"))` is how your application says
+that it answers for both names. Whether those workflows keep running depends on one thing here: the name their jobs
+carry.
+
+Under `by-adapter` and under `none` a job type is the plain task definition, so the workers of the processes you
+deploy fetch the jobs of the old id like any other and there is nothing to do. Under `use-prefix` a job type is
+`<module>__<process>__<task>`, which means the jobs of the old id are named after the OLD id. The adapter opens one
+more worker per name they carry: it asks VanillaBP which ids your module declares without a model and which task
+definitions your `@WorkflowTask` methods serve for each of them, and composes the job types the way the deployment
+composed the ones it deployed. The log of every start says which workers were opened for which declared id, or that
+none were needed.
+
+Composing those names is not the same as reading them off the models the cluster holds, and the adapter composes
+because reading needs the query API while `use-prefix` is exactly the mode an application reaches for when its
+cluster has no tenants.
+[(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#19-the-workers-of-a-declared-process-id-are-composed-from-what-the-application-serves)
+What that costs shows in two places you want to know about before you delete the old BPMN file.
+
+A `@WorkflowTask(id = "Activity_approve")` method names no task definition, and composing a job type from an element
+needs the model, so those workflows are not reached at all. The start reports it and names the two ways out: wire
+the method by `taskDefinition`, or keep deploying the old model under its old id until its workflows have ended. A
+multi-instance task of the old model is the second case: `@MultiInstanceElement` and its siblings are answered from
+the elements of the models your module deploys, and this one is not among them, so keep both models deployed while
+such a workflow runs.
+
+Those workers also fetch every variable rather than the derived list a worker of a deployed process asks for, for
+the same reason. It costs bandwidth, nothing else.
+
+The whole recipe for a rename, including how you learn that the last workflow of the old id has ended, is
+[Renaming a BPMN process](https://github.com/vanillabp/adapter-platform-integration/wiki/Renaming-a-BPMN-process).
+
 Which cluster APIs all of this uses, and what each of them is for, is listed on [Cluster APIs](Cluster-APIs).
 
 ## Native images
