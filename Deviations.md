@@ -39,6 +39,12 @@ cluster. That takes one more property, and the next start asks for it: an adapte
 answer the BPMS election either, so a workflow module serving two adapters also needs
 `vanillabp.workflow-modules.<id>.election.guessing-adapters: ACCEPTED`.
 
+One more thing degrades on such a boot: the
+[message-name check of `correlateMessage`](Configuration#the-bpmn-model-for-camunda-8) reads the models the
+cluster holds for the ids the application declares, and a cluster which cannot be searched cannot hand them over. The
+check then stays silent instead of refusing - a mistyped message name is published anyway and buffered by the
+cluster until its time-to-live passes, which is the cost of a cluster that cannot be asked.
+
 The reason both are named every time: a cluster refuses a search with the same answer whether it has no secondary
 storage or whether your credentials are not allowed to read what the adapter asks for, and nothing in that answer
 separates the two. So the credentials are the thing to check where a cluster you know has secondary storage still

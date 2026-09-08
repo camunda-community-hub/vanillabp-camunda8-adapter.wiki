@@ -219,14 +219,21 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   not serve. A process nothing serves whose message carries a correlation key deploys with the rest of the
   file, and what such a process costs you is written down
   [on the platform's page](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-process-in-the-file-which-nothing-serves).
-- **A correlation is checked against the MODEL before your transaction commits**, not against the cluster. The
-  message name has to be declared by a BPMN model of that workflow module which this application version deployed;
-  a name no model declares fails where you called `correlateMessage`, which catches the typo and the message
-  renamed in the model. A missing SUBSCRIPTION is deliberately not an error: the cluster buffers a published
-  message for its time-to-live, so a workflow reaching its catch event later still gets it, and asking the cluster
-  would mean reading the eventually consistent query API while your transaction waits. Where this application
-  version deployed no process of the module - a workflow still running on an older definition - the declared names
-  are unknown rather than absent and the check stays silent.
+- **A correlation is checked against the MODELS before your transaction commits**, not against a subscription.
+  The message name has to be declared by a BPMN model of the workflow module - and it does not matter which
+  application version deployed that model: the check reads the models of the current deployment first and, where
+  the name is not among them, the models the cluster holds for every BPMN process id the application declares,
+  the old id of a
+  [renamed process](https://github.com/vanillabp/adapter-platform-integration/wiki/Renaming-a-BPMN-process)
+  included. So a workflow waiting for a message only its old model declares gets it, while a name NO model
+  declares still fails where you called `correlateMessage`, which catches the typo and the message renamed in the
+  model - after reading the cluster once more in that very call, so a version another node deployed moments ago
+  counts. Reading the cluster happens once and is kept; where it cannot be read at all, the declared names are
+  unknown rather than absent and the check stays silent. A missing SUBSCRIPTION is deliberately not an error: the
+  cluster buffers a published message for its time-to-live, so a workflow reaching its catch event later still
+  gets it. `sendSignal` and `startWorkflowByMessage` carry no such check on this adapter, while the Camunda 7
+  adapter checks a start by message against its engine - an asymmetry between the two, written down rather than
+  closed quietly.
 - **Expressions** (FEEL) in gateways, timers and multi-instance collections read process variables, so they see
   what the aggregate shares, see [below](#what-reaches-the-cluster). Model decisions as explicit boolean aggregate
   attributes rather than as raw data, see
