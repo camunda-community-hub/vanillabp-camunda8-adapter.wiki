@@ -80,7 +80,7 @@ instances, process definitions, jobs, user tasks, element instances and incident
 | Find the workflow belonging to a workflow aggregate | `newProcessInstanceSearchRequest` | before every operation on an existing workflow, before re-dispatching a start whose outcome is unclear, and for the viewer |
 | Find the scope a task runs in, so a pushed value does not leak into sibling branches | `newElementInstanceSearchRequest`, `newJobSearchRequest` | `aggregateChanged` with a task id |
 | Ask which versions of a process the cluster holds, deleted definitions excluded | `newProcessDefinitionSearchRequest` | version tags in `@WorkflowTask(version = ...)`, and the [check of older versions](Configuration#the-versions-this-cluster-still-holds) |
-| Read the model of a version this application did not deploy | `newProcessDefinitionGetXmlRequest` | the same check, and the viewer showing an older definition; the definition key it needs comes from the search above |
+| Read the model of a version this application did not deploy | `newProcessDefinitionGetXmlRequest` | the same check, the judgements of what a held version starts on and forks into, and the viewer showing an older definition; the definition key it needs comes from the search above |
 | Read elements and open incidents of a workflow | `newElementInstanceSearchRequest`, `newIncidentsByProcessInstanceSearchRequest` | the viewer's history |
 
 ### Correlating a message searches, although correlating itself does not

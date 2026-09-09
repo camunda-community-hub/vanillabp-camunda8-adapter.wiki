@@ -26,7 +26,8 @@ the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillab
 1. [Several clusters side by side](#several-clusters-side-by-side)<br>
    Two adapter ids of this type in one application, and what two ids on one cluster cost.
 1. [What an operator gets to see](#what-an-operator-gets-to-see)<br>
-   The meters this adapter adds and the health check which asks the cluster.
+   The line a task nobody finds any more leaves behind, the meters this adapter adds and the health check
+   which asks the cluster.
 1. [The versions this cluster still holds](#the-versions-this-cluster-still-holds)<br>
    What the boot asks about older process versions, and how to stop it asking about the ones you retired.
 1. [Native images](#native-images)<br>
@@ -968,8 +969,20 @@ Two ids whose relevant keys are identical fail the boot with a guiding message n
 
 Everything VanillaBP measures for every BPMS is described in
 [Observability](https://github.com/vanillabp/adapter-platform-integration/wiki/Observability): the delivery
-counters, the delivery timer, the outbox and the MDC keys around every delivery. This adapter adds two things which
-only make sense for Camunda 8, and one health check.
+counters, the delivery timer, the outbox and the MDC keys around every delivery. This adapter adds meters which
+only make sense for Camunda 8 and a health check of its own, and it says in the log when a task probe finds
+nothing.
+
+### When a task is unknown to the cluster
+
+Before VanillaBP completes or cancels a task it asks this adapter whether the cluster still has it, and the answer
+"no" ends the call with a `WorkflowNotFoundException` right away: a task is an exact question, so there is no
+waiting for the query API to catch up. The adapter writes one INFO line whenever it gives that answer, and the line
+says which of the two reasons it was. Either the cluster reports the key in another scope, which is what happens
+when a second adapter id addresses the same cluster, and the line names the scope it reported next to the scopes
+this adapter asked about. Or the cluster refused the probe's own command, and the line names the code and the
+reason it refused with. That line is the first thing to read when a push or a completion fails with a task nobody
+can find any more.
 
 ### Two meters this adapter adds
 
@@ -1031,6 +1044,11 @@ reasons this adapter requires a cluster it can search, and they are the reason a
 as many questions on the last day as on the first.
 [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#13-a-start-asks-the-cluster-for-numbers-and-asks-as-many-of-them-on-the-last-day-as-on-the-first)
 
+That model is read for more than the tasks of a version. The elements which can put a second token into a running
+workflow come from it too, so the warning about two branches writing one workflow aggregate reaches an older
+version whose parallel gateway your newest model no longer has. Those workflows run longest of all, which is why
+a warning read off the model you deploy today missed exactly the case which lasts.
+
 Deleting a process definition ends what is reported about it. Camunda 8 does not really
 remove a deleted definition, it marks it `DELETED` and keeps answering searches with it,
 so this adapter asks for definitions in the state `ACTIVE` only
@@ -1068,6 +1086,13 @@ such a workflow runs.
 
 Those workers also fetch every variable rather than the derived list a worker of a deployed process asks for, for
 the same reason. It costs bandwidth, nothing else.
+
+A `@WorkflowStartedByBpms` method you keep for the old id is judged as well, and it has to be: nothing wires that
+id while your application boots, so without the cluster's help such a method is judged by nothing, while the
+cluster may fire the old model's timer every day. The adapter reads the start events of the versions the cluster
+holds under the declared id and hands them to VanillaBP, which says out loud where no held version starts on the
+event your method names. Where the cluster cannot be asked, the start says nothing about it rather than complaining
+about a model nobody read.
 
 The whole recipe for a rename, including how you learn that the last workflow of the old id has ended, is
 [Renaming a BPMN process](https://github.com/vanillabp/adapter-platform-integration/wiki/Renaming-a-BPMN-process).
