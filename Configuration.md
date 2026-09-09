@@ -227,8 +227,8 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   plain job-worker tasks as well and passing those over would leave a task your application serves without a
   worker. With the switch on, every element carrying the attribute AND a `zeebe:taskDefinition` is left to the
   runtime which owns it: no `@WorkflowTask` method is asked for, no worker is opened for its job type, and
-  under `use-prefix` its job type is deployed as you wrote it, because that type names a runtime somebody else
-  deployed cluster-wide. A Camunda-managed user task built from a template stays wired, unlike in VanillaBP 1:
+  its job type is deployed as you wrote it whichever name-clash-avoidance mode you chose, because that type
+  names a runtime somebody else deployed cluster-wide and never belonged to your workflow module. A Camunda-managed user task built from a template stays wired, unlike in VanillaBP 1:
   a template on a user task presets an assignee or a form and says nothing about who serves the task, so
   passing it over would only cost you its notifications and `completeUserTask`. Covered are the elements which
   carry a task definition, which is every OUTBOUND connector; an INBOUND connector on a start event or a catch
