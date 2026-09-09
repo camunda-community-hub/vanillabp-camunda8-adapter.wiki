@@ -17,6 +17,7 @@ like in VanillaBP.
 1. [A client certificate cannot be sent to the cluster](#a-client-certificate-cannot-be-sent-to-the-cluster)
 1. [Message deduplication lasts as long as the message TTL](#message-deduplication-lasts-as-long-as-the-message-ttl)
 1. [A delivery can be late when its activation is lost on the way](#a-delivery-can-be-late-when-its-activation-is-lost-on-the-way)
+1. [An element another runtime serves is not checked](#an-element-another-runtime-serves-is-not-checked)
 1. [A native image decodes gzip and deflate only](#a-native-image-decodes-gzip-and-deflate-only)
 
 ## The cluster has to be one the adapter can search
@@ -157,6 +158,28 @@ A notification staying away far LONGER than the job timeout has been seen once a
 shape. If you meet it, the question to answer is what the cluster says about the job at that moment: one it still
 reports as `CREATED` was waiting to be fetched and nobody fetched it, while one which is gone reached somebody.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#a-job-activated-for-a-worker-which-never-saw-it)
+
+## An element another runtime serves is not checked
+
+Where `allow-connectors` is on, VanillaBP stops looking at every element which was built from an element template
+and names a job type of its own, which in practice means every outbound connector of your model. It asks for no
+`@WorkflowTask` method, opens no worker for the job type, and cannot tell you whether anything on that cluster
+serves it. Where no connector runtime is deployed, or where it does not see the tenant your workflow module runs
+in, the workflow reaches the element, stops there, and the job ends in an incident once its retries are used up.
+No boot check can detect that in advance, which is why the boot writes a warning naming the elements instead, and
+why no key silences it.
+
+Two more things the marker costs you. Your model stops being portable: a connector is a Camunda 8 element, the
+same model on another BPMS has an element nothing serves, and a
+[BPMS migration](https://github.com/vanillabp/adapter-platform-integration/wiki/BPMS-migration) stops at it. And
+what a connector does happens outside your workflow aggregate and outside the transaction VanillaBP owns, so a
+redelivered job repeats it and no method of yours can make it idempotent.
+
+Two halves of the topic are covered differently. An OUTBOUND connector carries a task definition and is what the
+rule is about. An INBOUND connector, on a start event or an intermediate catch event, carries none: it correlates
+through a `bpmn:message`, so this version treats it like any other message element, and under `use-prefix` its
+message name is prefixed like every other. Nothing announced for it yet.
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#elements-another-runtime-serves)
 
 ## A native image decodes gzip and deflate only
 

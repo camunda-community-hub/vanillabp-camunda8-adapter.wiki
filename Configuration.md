@@ -220,6 +220,22 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   not serve. A process nothing serves whose message carries a correlation key deploys with the rest of the
   file, and what such a process costs you is written down
   [on the platform's page](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-process-in-the-file-which-nothing-serves).
+- **Connectors are elements VanillaBP does not serve, and you have to say so.** An element the Camunda Modeler
+  built from an ELEMENT TEMPLATE carries the attribute `zeebe:modelerTemplate`, and a connector is the most
+  common kind of such an element. VanillaBP does not read that attribute unless
+  `vanillabp.adapters.<id>.allow-connectors` says it should, because you write element templates for your own
+  plain job-worker tasks as well and passing those over would leave a task your application serves without a
+  worker. With the switch on, every element carrying the attribute AND a `zeebe:taskDefinition` is left to the
+  runtime which owns it: no `@WorkflowTask` method is asked for, no worker is opened for its job type, and
+  under `use-prefix` its job type is deployed as you wrote it, because that type names a runtime somebody else
+  deployed cluster-wide. A Camunda-managed user task built from a template stays wired, unlike in VanillaBP 1:
+  a template on a user task presets an assignee or a form and says nothing about who serves the task, so
+  passing it over would only cost you its notifications and `completeUserTask`. Covered are the elements which
+  carry a task definition, which is every OUTBOUND connector; an INBOUND connector on a start event or a catch
+  event carries none and correlates through a message name instead, so this version treats it like any other
+  message element and leaves it in your model as it is. What a connector costs you is a WARN on every boot, see
+  [the property](#timeouts-and-worker-settings) and
+  [what VanillaBP does not do for such an element](Deviations#an-element-another-runtime-serves-is-not-checked).
 - **A correlation is checked against the MODELS before your transaction commits**, not against a subscription.
   The message name has to be declared by a BPMN model of the workflow module - and it does not matter which
   application version deployed that model: the check reads the models of the current deployment first and, where
@@ -508,6 +524,7 @@ the most specific one wins (see
 | `max-http-connections` | adapter | the client's | how many HTTP connections the REST transport may open |
 | `override-authority` | adapter | none | the authority a TLS certificate is verified against, for a gateway reached under another name than its certificate carries |
 | `workflow-visibility-timeout` | adapter | `PT10S` | how long VanillaBP keeps looking for a workflow this cluster holds but does not report yet, see [below](#the-lag-of-the-query-api) |
+| `allow-connectors` | adapter, module, workflow | `false` | whether an element built from an element template (`zeebe:modelerTemplate`) is left to the runtime which owns it, a Camunda connector in almost every case. With it on, such an element gets no wiring validation and no worker, see [the BPMN model](#the-bpmn-model-for-camunda-8). It resolves at three levels rather than four: the task level is keyed by the task DEFINITION, and a connector's task definition is the connector's own type, which every element using that connector shares, so it could not address one element. The model decides that instead. VanillaBP 1 had this key at the root of `vanillabp.*`, where a more specific level could only turn it ON; here the most specific configured value wins in both directions, so a workflow module may switch OFF what the adapter switched on. Every boot of a module which allows connectors writes a warning naming the elements and what they cost, and no key silences it |
 
 Choose `job-timeout` **longer than the handler's worst-case runtime**. A too-short timeout hands the job to a
 second worker while the first one is still working, and two deliveries running at the same time both reach the
