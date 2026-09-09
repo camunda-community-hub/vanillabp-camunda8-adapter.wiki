@@ -200,6 +200,7 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
 | user task | the **EXTERNAL form reference** of a Camunda-managed user task (`zeebe:userTask`) | the convention of VanillaBP 1 since its release 1.7.0, which is where the external reference replaced the older `formKey` of a job-worker user task; the adapter adds the lifecycle listeners itself, and it warns at deployment about a user task still modelled the older way, which it does not serve |
 | message catch event, message boundary event, receive task | the message name | **no `zeebe:subscription` correlation key has to be modelled**, see below |
 | message start event | the message name | `startWorkflowByMessage` publishes with an empty correlation key |
+| ad-hoc subprocess | nothing your application owns | the element is not a task of yours and gets no `@WorkflowTask` method; the activities inside it carry their own task definitions and are wired like any other task, and which of them run is decided by `zeebe:adHoc activeElementsCollection`, see below |
 
 - **Message subscriptions are injected.** Camunda 8 correlates by a correlation key which the model has to point
   at, so at deployment the adapter injects the expression `=<aggregate-ID variable>` into every message
@@ -236,6 +237,23 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   message element and leaves it in your model as it is. What a connector costs you is a WARN on every boot, see
   [the property](#timeouts-and-worker-settings) and
   [what VanillaBP does not do for such an element](Deviations#an-element-another-runtime-serves-is-not-checked).
+- **An ad-hoc subprocess runs the activities somebody picked, and who picked them is up to you.** The element
+  holds activities without sequence flows between them, and *Active elements collection*
+  (`zeebe:adHoc activeElementsCollection`) is a FEEL expression naming the ids of the ones to run. It is
+  evaluated once, when the workflow enters the element. VanillaBP shares the attributes of your workflow
+  aggregate with every command it sends and a collection travels as a list, so a `List<String>` attribute holding
+  element ids is everything the model needs. Nothing else is required of you: the activities inside are ordinary
+  tasks with ordinary `@WorkflowTask` methods behind them, and there is no method for the subprocess itself. Who
+  filled that attribute is invisible to VanillaBP - a person answering a user task, a decision table the cluster
+  evaluated and wrote into a variable, or a model provider. What you do get is one warning, because activating
+  more than one activity puts more than one token into your workflow and two tokens are
+  [two writers on one aggregate](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#two-writers-on-one-aggregate);
+  the element is named there whichever flavour you model and however short the list looks, since the list is
+  data. The other flavour, where the element itself carries a `zeebe:taskDefinition` and a worker decides round
+  by round which activities to activate, is
+  [not served](Deviations#the-job-worker-flavour-of-an-ad-hoc-subprocess-is-not-served) and the deployment says
+  so. An element built from an element template is left alone there, which is what the Camunda AI agent is: a
+  connector runtime fetches that job and VanillaBP serves the activities it picks as tools.
 - **A correlation is checked against the MODELS before your transaction commits**, not against a subscription.
   The message name has to be declared by a BPMN model of the workflow module - and it does not matter which
   application version deployed that model: the check reads the models of the current deployment first and, where

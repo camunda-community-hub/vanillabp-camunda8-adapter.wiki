@@ -18,6 +18,7 @@ like in VanillaBP.
 1. [Message deduplication lasts as long as the message TTL](#message-deduplication-lasts-as-long-as-the-message-ttl)
 1. [A delivery can be late when its activation is lost on the way](#a-delivery-can-be-late-when-its-activation-is-lost-on-the-way)
 1. [An element another runtime serves is not checked](#an-element-another-runtime-serves-is-not-checked)
+1. [The job worker flavour of an ad-hoc subprocess is not served](#the-job-worker-flavour-of-an-ad-hoc-subprocess-is-not-served)
 1. [A native image decodes gzip and deflate only](#a-native-image-decodes-gzip-and-deflate-only)
 
 ## The cluster has to be one the adapter can search
@@ -180,6 +181,23 @@ rule is about. An INBOUND connector, on a start event or an intermediate catch e
 through a `bpmn:message`, so this version treats it like any other message element, and under `use-prefix` its
 message name is prefixed like every other. Nothing announced for it yet.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#elements-another-runtime-serves)
+
+## The job worker flavour of an ad-hoc subprocess is not served
+
+Camunda 8 knows two ways of deciding which activities of an ad-hoc subprocess run. The one your model states,
+through *Active elements collection*, is served like any other part of a process, see
+[the BPMN model](Configuration#the-bpmn-model-for-camunda-8). The other one is not: where the element itself
+carries a `zeebe:taskDefinition`, a worker has to fetch that job and complete it with a result naming the elements
+to activate, round after round. A `@WorkflowTask` method has no way to say that, so VanillaBP opens no worker for
+such an element.
+
+Your model still deploys, and the workflow reaches the element and stops there. The job the cluster activated is
+fetched by nothing and ends in an incident once its retries are used up. The deployment therefore writes one WARN
+per BPMN process naming the element, what it costs and the two ways out: let the model name the activities and fill
+the aggregate attribute that expression reads, or leave the element to a runtime which does serve it. An element
+carrying a `zeebe:modelerTemplate` is silently left alone, because that is exactly what the Camunda AI agent is and
+a connector runtime owns its job type.
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#ad-hoc-subprocesses)
 
 ## A native image decodes gzip and deflate only
 
