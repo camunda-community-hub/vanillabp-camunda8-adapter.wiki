@@ -245,11 +245,12 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   element ids is everything the model needs. Nothing else is required of you: the activities inside are ordinary
   tasks with ordinary `@WorkflowTask` methods behind them, and there is no method for the subprocess itself. Who
   filled that attribute is invisible to VanillaBP - a person answering a user task, a decision table the cluster
-  evaluated and wrote into a variable, or a model provider. What you do get is one warning, because activating
-  more than one activity puts more than one token into your workflow and two tokens are
-  [two writers on one aggregate](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#two-writers-on-one-aggregate);
-  the element is named there whichever flavour you model and however short the list looks, since the list is
-  data. The other flavour, where the element itself carries a `zeebe:taskDefinition` and a worker decides round
+  evaluated and wrote into a variable, or a model provider. One thing the boot does say: activating more than one
+  activity puts more than one token into your workflow, and two tokens are
+  [two writers on one aggregate](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#two-writers-on-one-aggregate).
+  The adapter therefore names the element among the sources of a second token, whichever flavour you model and
+  however short the list looks, since the list is data rather than model. A workflow aggregate carrying a version
+  attribute stays quiet; one without earns the warning of that check. The other flavour, where the element itself carries a `zeebe:taskDefinition` and a worker decides round
   by round which activities to activate, is
   [not served](Deviations#the-job-worker-flavour-of-an-ad-hoc-subprocess-is-not-served) and the deployment says
   so. An element built from an element template is left alone there, which is what the Camunda AI agent is: a
