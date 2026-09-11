@@ -26,8 +26,8 @@ the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillab
 1. [Several clusters side by side](#several-clusters-side-by-side)<br>
    Two adapter ids of this type in one application, and what two ids on one cluster cost.
 1. [What an operator gets to see](#what-an-operator-gets-to-see)<br>
-   The line a task nobody finds any more leaves behind, the meters this adapter adds and the health check
-   which asks the cluster.
+   The line a task nobody finds any more leaves behind, the outbox entry a refused start ends in, the meters
+   this adapter adds and the health check which asks the cluster.
 1. [The versions this cluster still holds](#the-versions-this-cluster-still-holds)<br>
    What the boot asks about older process versions, and how to stop it asking about the ones you retired.
 1. [Native images](#native-images)<br>
@@ -896,7 +896,8 @@ which is gone (HTTP `404`, gRPC `NOT_FOUND`). Everything else is repeated, backp
 because a repetition can only cost time. The gone job is the interesting entry. A redelivery whose twin completed the
 job first is an ordinary at-least-once event which the adapter tolerates with a WARN, and hammering five commands at
 a job which no longer exists would make a storm out of it. The same list decides what the outbox repeats, so the two
-directions cannot drift apart.
+directions cannot drift apart. The outbox adds two answers to it and adds them for the start alone, see
+[when a start is refused for good](#when-a-start-is-refused-for-good).
 
 A shutdown ends a retry immediately. While the workflow module is going down the job is left to its lock instead of
 being failed (see [above](#a-restart-while-work-is-in-flight)), and a retry loop must not hold the drain up either.
@@ -1007,7 +1008,7 @@ Everything VanillaBP measures for every BPMS is described in
 [Observability](https://github.com/vanillabp/adapter-platform-integration/wiki/Observability): the delivery
 counters, the delivery timer, the outbox and the MDC keys around every delivery. This adapter adds meters which
 only make sense for Camunda 8 and a health check of its own, and it says in the log when a task probe finds
-nothing.
+nothing and when a start cannot happen at all.
 
 ### When a task is unknown to the cluster
 
@@ -1019,6 +1020,29 @@ when a second adapter id addresses the same cluster, and the line names the scop
 this adapter asked about. Or the cluster refused the probe's own command, and the line names the code and the
 reason it refused with. That line is the first thing to read when a push or a completion fails with a task nobody
 can find any more.
+
+### When a start is refused for good
+
+`startWorkflow` commits your aggregate and hands the start to the outbox, which sends it to the cluster after the
+commit. Most answers of a cluster are worth another attempt, so the outbox repeats the start until the entry is
+blocked. Two of them are not, and for those the adapter blocks the entry after the first attempt:
+
+- the cluster does not hold the process. Your workflow module was deployed somewhere else, or this application talks
+  to a cluster which never received it;
+- the model has no plain start event. Somebody changed it to start on a message or on a timer while your code still
+  calls `startWorkflow`.
+
+Neither of them passes while your application waits, and the start would otherwise be repeated for hours before the
+entry blocks anyway. What you get instead is one ERROR naming the workflow, the aggregate and what the cluster
+answered, and a blocked outbox entry beside a committed aggregate whose workflow does not exist. Deploy what is
+missing, or call the workflow the way the model now asks for it, then let the entry run again.
+
+The same answers mean something else for every other operation, and they keep being repeated there: a read which is
+ahead of the exporter, and a message which was published before and still lives.
+
+One case is not covered. Over gRPC (`prefer-rest-over-grpc: false`) a model without a plain start event still costs
+the full row of attempts, because the answer that cluster gives could not be measured. The process which is not
+deployed is recognised on both transports.
 
 ### Two meters this adapter adds
 
