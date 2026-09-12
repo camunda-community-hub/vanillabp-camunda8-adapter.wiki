@@ -16,7 +16,8 @@ the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillab
 1. [What reaches the cluster](#what-reaches-the-cluster)<br>
    The shared values as process variables, and what a worker fetches back.
 1. [Keeping workflow modules apart](#keeping-workflow-modules-apart)<br>
-   What the three name-clash-avoidance modes deploy here, and what multi-tenancy asks of your cluster.
+   What the three name-clash-avoidance modes deploy here, what multi-tenancy asks of your cluster, and what a
+   start says about a name the cluster already held.
 1. [How many handlers run at once](#how-many-handlers-run-at-once)<br>
    The execution slots of the worker pool, and what blocking one of them costs.
 1. [Timeouts and worker settings](#timeouts-and-worker-settings)<br>
@@ -423,6 +424,50 @@ vanillabp:
 
 The warning is then gone (a DEBUG line remains). This is an acknowledgement, not a log-level setting: with a wrong
 one, two workflow modules address the very same processes and jobs and nothing says so any more.
+
+### A name the cluster already held
+
+The modes above keep YOUR workflow modules apart. They say nothing about a name which was in the cluster before
+your deployment arrived, and that one is just as real: another application's process id, a decision somebody
+deployed years ago. Both deployments succeed and the cluster decides on its own which definition a start reaches,
+so the adapter asks it while each workflow module deploys and one WARN per module lists what came back.
+
+```
+Adapter 'camunda8' asked its BPMS which identifiers of workflow module 'loan-approval' it already holds, and got 1
+of them back. Both sides deploy the same name, so the BPMS alone decides which of them a start or a message
+reaches. ...
+  - BPMN process id 'LoanApproval', which the BPMS sees unchanged (mode 'none', vanillabp.adapters.camunda8.name-clash-avoidance),
+    is already held by a process definition the cluster deployed from 'another-application.bpmn' (version 4,
+    definition key 2251799813685249). VanillaBP cannot tell this from an earlier deployment of this application, so
+    this line may be harmless
+```
+
+What can be asked about is a BPMN process id and a DMN decision id, because the cluster keeps a searchable record
+of both. A message name, a signal name, an error code, an escalation code and a job type have no such record, so
+nothing is said about them and the silence means "not asked" rather than "nothing found".
+
+The last sentence of the line is the important one. A cluster records no owner of a definition, so what the adapter
+compares is the resource your deployment was recorded under: a definition from one of your own files is yours,
+every version of it included, and stays out of the report. What that cannot separate is a file of yours which you
+have since RENAMED, and a file of somebody else which happens to carry a name you use too. The version and the
+definition key in the line are what you look the definition up by, and deleting a definition of your own which you
+do not want to hear about again ends the line for good.
+
+A finding under the mode `none` is the one to read twice. Nothing is prefixed and no tenant separates anybody, so a
+second application on the same cluster really does share the name. The ways out are the two modes above or a name
+nobody else uses.
+
+Two lines of the same shape are about your own application rather than about somebody else's. Where two of your
+workflow modules declare the same message name, signal name, error code, escalation code or job type, both sides
+are named, because under `none` and under one adapter-wide `tenant-id` the cluster sees one name where you mean
+two. A job type is the expensive one of those to get wrong here: a worker subscribes to it cluster-wide, so the
+worker of one module fetches the jobs of the other. The same is said where a version the cluster STILL HOLDS
+carries such a name, which is where a workflow module you deployed years ago can still reach into what you deploy
+today.
+
+None of this can fail a boot and none of it has a property: it is one search per workflow module plus one per
+decision table, and a cluster which cannot be searched is refused before any of it runs, see
+[The cluster has to be one the adapter can search](Deviations#the-cluster-has-to-be-one-the-adapter-can-search).
 
 ### Two adapter ids on one cluster
 
