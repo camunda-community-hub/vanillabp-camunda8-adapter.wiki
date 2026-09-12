@@ -341,6 +341,11 @@ untouched, and a task pointing at a decision your module does NOT deploy breaks 
 renamed here, the decision in the cluster is not. Deploy the decision with the module, or stay with the tenant
 isolation of `by-adapter`.
 
+The id of every decision you deploy is also one of the names the start checks, so two workflow modules of yours
+bringing a decision of the same id get a WARN naming both of them, and a decision id the cluster already held is
+reported as well, see
+[a name the cluster already held](#a-name-the-cluster-already-held).
+
 ## What reaches the cluster
 
 A FEEL expression can only see what VanillaBP pushed as a process variable, so the default of this adapter is that
@@ -458,12 +463,15 @@ second application on the same cluster really does share the name. The ways out 
 nobody else uses.
 
 Two lines of the same shape are about your own application rather than about somebody else's. Where two of your
-workflow modules declare the same message name, signal name, error code, escalation code or job type, both sides
-are named, because under `none` and under one adapter-wide `tenant-id` the cluster sees one name where you mean
-two. A job type is the expensive one of those to get wrong here: a worker subscribes to it cluster-wide, so the
-worker of one module fetches the jobs of the other. The same is said where a version the cluster STILL HOLDS
-carries such a name, which is where a workflow module you deployed years ago can still reach into what you deploy
-today.
+workflow modules declare the same message name, signal name, error code, escalation code, job type or decision id,
+both sides are named, because under `none` and under one adapter-wide `tenant-id` the cluster sees one name where
+you mean two. A job type is the expensive one of those to get wrong here: a worker subscribes to it cluster-wide,
+so the worker of one module fetches the jobs of the other. It is also the one name of that list the Camunda 7
+adapter says nothing about, because a task definition is resolved inside its process there and nothing subscribes
+to it engine-wide; a decision id reads the same on both, so a workflow module you move from one of them to the
+other keeps the check. The same is said where a version the cluster STILL HOLDS carries such a name, which is where
+a workflow module you deployed years ago can still reach into what you deploy today. Nothing of this asks the
+cluster anything: those names are read off the files being deployed.
 
 None of this can fail a boot and none of it has a property: it is one search per workflow module plus one per
 decision table, and a cluster which cannot be searched is refused before any of it runs, see

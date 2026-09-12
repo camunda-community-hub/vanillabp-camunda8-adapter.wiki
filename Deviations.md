@@ -51,7 +51,8 @@ The other one is the question
 [which of your names the cluster already held](Configuration#a-name-the-cluster-already-held), which is two searches
 and nothing else. Without them a process id another application deployed first is never mentioned, and the same holds
 for a decision id. What still works on such a boot is the half which needs no search: the names two of your own
-workflow modules share are read out of the models being deployed, so those are reported either way.
+workflow modules share are read out of the BPMN and DMN files being deployed, decision ids included, so those are
+reported either way.
 
 The reason both are named every time: a cluster refuses a search with the same answer whether it has no secondary
 storage or whether your credentials are not allowed to read what the adapter asks for, and nothing in that answer
