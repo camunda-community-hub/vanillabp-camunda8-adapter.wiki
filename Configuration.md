@@ -16,7 +16,8 @@ the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillab
 1. [What reaches the cluster](#what-reaches-the-cluster)<br>
    The shared values as process variables, and what a worker fetches back.
 1. [Keeping workflow modules apart](#keeping-workflow-modules-apart)<br>
-   What the three name-clash-avoidance modes deploy here, and what multi-tenancy asks of your cluster.
+   What the three name-clash-avoidance modes deploy here, what multi-tenancy asks of your cluster, and when two
+   workflow modules using one BPMN process id end the boot.
 1. [How many handlers run at once](#how-many-handlers-run-at-once)<br>
    The execution slots of the worker pool, and what blocking one of them costs.
 1. [Timeouts and worker settings](#timeouts-and-worker-settings)<br>
@@ -53,7 +54,7 @@ ids. That is the central migration scenario, e.g. an old on-prem cluster and a n
 | `vanillabp.adapters.<id>.client-id` | saas | yes | OAuth client ID |
 | `vanillabp.adapters.<id>.client-secret` | saas | yes | OAuth client secret |
 | `vanillabp.adapters.<id>.accept-unscoped-identifiers` | both | no (default `false`) | states that your identifiers are unique across all workflow modules, which silences the WARN logged while the mode `none` applies |
-| `vanillabp.adapters.<id>.tenant-id` | both | no | names the multi-tenancy tenant used by the mode `by-adapter` (default: the workflow module id). Configuring it while no level uses `by-adapter` fails the boot, because the deployment would ignore the name |
+| `vanillabp.adapters.<id>.tenant-id` | both | no | names the multi-tenancy tenant used by the mode `by-adapter` (default: the workflow module id). Configuring it while no level uses `by-adapter` fails the boot, because the deployment would ignore the name. It puts every workflow module into ONE tenant, so two modules bringing a BPMN process of the same id end the boot - see [keeping workflow modules apart](#keeping-workflow-modules-apart) |
 
 Example (self-managed):
 
@@ -423,6 +424,45 @@ vanillabp:
 
 The warning is then gone (a DEBUG line remains). This is an acknowledgement, not a log-level setting: with a wrong
 one, two workflow modules address the very same processes and jobs and nothing says so any more.
+
+### Two workflow modules with the same BPMN process id
+
+Two of your workflow modules may use the same BPMN process id as long as the cluster keeps the two modules apart.
+Where nothing does, the cluster holds one definition under that id and loses the other, so one of the two modules
+runs on a model nobody deployed, and which of them it is, is the cluster's decision. The boot therefore ends, while
+the SECOND of the two modules deploys:
+
+```
+Two BPMN processes deployed to adapter 'camunda8' reach the BPMS under the SAME identifier! The BPMS keeps one
+definition under that identifier and loses the other, so one of the two workflow modules would run on a model
+nobody deployed.
+What collides:
+  - BPMN process 'Approval' of workflow module 'loan-approval' (mode 'by-adapter', nothing is configured, so
+    the default of adapter 'camunda8' applies) and BPMN process 'Approval' of workflow module 'risk-assessment'
+    (mode 'by-adapter', ...) both reach the BPMS as 'Approval'
+What to change:
+  - where the mode is 'by-adapter': adapter 'camunda8' says its BPMS would deploy workflow module 'loan-approval'
+    and workflow module 'risk-assessment' into ONE scope, so its isolation separates nothing here. Give the two
+    modules scopes of their own ... - or switch to 'vanillabp.adapters.camunda8.name-clash-avoidance: use-prefix'
+```
+
+The mode decides whether the two ids meet at all, so the configurations which end this way are these:
+
+| Mode | Two modules, one process id |
+|---|---|
+| `by-adapter` without `tenant-id` | each module is deployed into a tenant named after it, so the two never meet |
+| `by-adapter` with `tenant-id` | every module lands in that one tenant, so the boot ends |
+| `use-prefix` | the module id is part of the id the cluster sees, so the two never meet |
+| `none` | nothing is scoped, so the boot ends - this is the mode a cluster without multi-tenancy leaves you with |
+
+What the adapter answers the core here is the tenant each of the two modules would really be deployed to, and the
+two are compared. No tenant at all is a scope like any other: two modules in the `<default>` tenant are in the
+SAME scope, while one of them against a module with a tenant is separated. On a cluster without multi-tenancy the
+`<default>` tenant is all there is, so nothing separates anybody there, which is the truth about that cluster.
+
+The message offers a tenant per workflow module as a way out. On Camunda 8 `tenant-id` is an adapter-wide key, so
+the line to write is not a tenant for one module: either drop the adapter-wide name, which gives every module a
+tenant named after it, or rename the BPMN process in one of the two modules, or switch to `use-prefix`.
 
 ### Two adapter ids on one cluster
 
