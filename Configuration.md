@@ -266,12 +266,18 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   `TaskException` has nothing to route either, since the cluster is inside a transition of its own while the
   listener job runs, and a method throwing it gets a message naming that instead of an incident which says
   nothing.<br>
-  Two things are worth knowing before you model one. A listener job carries nothing back: the cluster
-  discards the variables of its completion, so a listener method which changes the workflow aggregate loses
-  the change, nothing in a method signature shows whether a method does that, and the change reaches the
-  cluster at the next real sync point of that workflow or never. The
+  Two things are worth knowing before you model one. What your method may write into the process instance
+  depends on the listener. An execution listener on `end` completes the way a task completes: what your
+  method changed in the workflow aggregate reaches the instance, so a gateway behind the element decides on
+  it. An execution listener on `start` writes nothing there, because the cluster would keep those values
+  local to the element, where they hide the process variables of the same name and swallow what the
+  element's own task writes under that name; model a task of the process where something has to be written.
+  A task listener writes nothing either, because the cluster refuses a completion carrying variables and
+  names its issue 23702 while doing so. In the latter two your application keeps the change and the cluster
+  learns of it at the next real sync point of that workflow. The
   [Camunda 7 adapter](https://github.com/vanillabp/camunda7-adapter/wiki/Configuration#listeners-somebody-modelled)
-  does not have this loss, which matters for a module meant to run on both. And under
+  writes in the engine's own transaction for every listener, which matters for a module meant to run on
+  both. And under
   [`name-clash-avoidance: use-prefix`](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-modules#how-name-clashes-are-avoided)
   a served listener's job type is prefixed with the workflow module id like every other task definition,
   because that is what it has become - unlike a connector's job type, or a listener's job type no method of
