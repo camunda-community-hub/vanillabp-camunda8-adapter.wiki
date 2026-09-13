@@ -36,6 +36,8 @@ only adds what a user of THIS adapter has to know:
    The adapter is published once per Camunda 8 minor, and which one to pick.
 1. [The Camunda client](#the-camunda-client)<br>
    The client bean the adapter builds, and what your own code may do with it.
+1. [Extending the adapter](Extending-the-adapter)<br>
+   What this adapter hands to code which plugs into its deployment pipeline.
 
 **Two GitHub organisations?** This wiki lives at `camunda-community-hub/vanillabp-camunda8-adapter`, which is
 where a user of the adapter is sent. The source code of version 2 is still at
