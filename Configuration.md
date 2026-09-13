@@ -243,8 +243,12 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   job type is the task definition a `@WorkflowTask` method names, so nothing has to be rewritten for a
   method to find its listener. VanillaBP 1 served the task listener of a user task without saying so and
   never served an execution listener; this version serves both where
-  `vanillabp.adapters.<id>.allow-listeners` says it should, and a model carrying a listener does not start
-  your application while that key is off. The refusal is the point: without a method there is no worker for
+  `vanillabp.adapters.<id>.allow-listeners` says it should, and a model carrying such a listener does not
+  start your application while that key is off. Served means a `@WorkflowTask` method of yours names the
+  listener's job type, and named by its TASK DEFINITION: `@WorkflowTask(id = ...)` names the element, and
+  one element may carry a task and a listener at once. A listener whose job type no method of yours names
+  is left alone, because a worker you run yourself may be the answer - and the boot names it anyway, since
+  the cluster creates that job either way. The refusal is the point: without a method there is no worker for
   the job type, the cluster creates the job all the same, and the workflow stops right there with no
   incident and no message. The key is settable per adapter, per workflow module and per workflow, the most
   specific configured value winning in both directions, see
@@ -270,8 +274,10 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   does not have this loss, which matters for a module meant to run on both. And under
   [`name-clash-avoidance: use-prefix`](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-modules#how-name-clashes-are-avoided)
   a served listener's job type is prefixed with the workflow module id like every other task definition,
-  because that is what it has become - unlike a connector's job type, which names a runtime somebody else
-  deployed.
+  because that is what it has become - unlike a connector's job type, or a listener's job type no method of
+  yours names, which name something this application does not own. One placement is refused whatever the
+  key says: a `start` execution listener on a start event, because the cluster refuses the whole file over
+  it. Use `end` there, which is what VanillaBP attaches to a start event itself.
 - **An ad-hoc subprocess runs the activities somebody picked, and who picked them is up to you.** The element
   holds activities without sequence flows between them, and *Active elements collection*
   (`zeebe:adHoc activeElementsCollection`) is a FEEL expression naming the ids of the ones to run. It is
