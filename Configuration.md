@@ -10,7 +10,8 @@ the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillab
 1. [Proving who you are](#proving-who-you-are)<br>
    The authentication modes a cluster offers, and which keys each of them needs.
 1. [The BPMN model for Camunda 8](#the-bpmn-model-for-camunda-8)<br>
-   What your model has to carry so this cluster wires it, and what the adapter injects for you.
+   What your model has to carry so this cluster wires it, what the adapter injects for you, and the
+   listeners it serves only where you ask for it.
 1. [Decision tables](#decision-tables)<br>
    How a business rule task finds the decision your module brought, and what the result looks like to your code.
 1. [What reaches the cluster](#what-reaches-the-cluster)<br>
@@ -239,6 +240,52 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   message element and leaves it in your model as it is. What a connector costs you is a WARN on every boot, see
   [the property](#timeouts-and-worker-settings) and
   [what VanillaBP does not do for such an element](Deviations#an-element-another-runtime-serves-is-not-checked).
+- **A listener you modelled is served only where you say so.** A `zeebe:taskListener` of a
+  Camunda-managed user task and a `zeebe:executionListener` of any element both name a job type, and that
+  job type is the task definition a `@WorkflowTask` method names, so nothing has to be rewritten for a
+  method to find its listener. VanillaBP 1 served the task listener of a user task without saying so and
+  never served an execution listener; this version serves both where
+  `vanillabp.adapters.<id>.allow-listeners` says it should, and a model carrying such a listener does not
+  start your application while that key is off. Served means a `@WorkflowTask` method of yours names the
+  listener's job type, and named by its TASK DEFINITION: `@WorkflowTask(id = ...)` names the element, and
+  one element may carry a task and a listener at once. A listener whose job type no method of yours names
+  is left alone, because a worker you run yourself may be the answer - and the boot names it anyway, since
+  the cluster creates that job either way. The refusal is the point: without a method there is no worker for
+  the job type, the cluster creates the job all the same, and the workflow stops right there with no
+  incident and no message. The key is settable per adapter, per workflow module and per workflow, the most
+  specific configured value winning in both directions, see
+  [the property](#timeouts-and-worker-settings). A job type starting with `io.vanillabp.` belongs to
+  VanillaBP or to one of its extensions and is none of this: those listeners are served whatever you
+  configure.<br>
+  With the key on, one method serves one event of one element, and the event is in the wiring rather than in
+  the method. A `@TaskEvent` parameter receives `CREATED` for every listener, whatever the listener's own
+  event is, because `TaskEvent.Event` has no value for `creating`, `assigning`, `updating`, `completing` or
+  `canceling`. Where a method has to tell two events apart, model two listeners with a job type each and
+  write a method per job type, and let those methods name the job type: `@WorkflowTask(id = ...)` names the
+  element and cannot tell two listeners of it apart. Two listeners of one element under ONE job type, and a
+  method declaring `@TaskId`, each keep your application from starting with a message naming the element and
+  the way out - a listener job is completed the moment your method returns, so its task can never stay open.
+  `TaskException` has nothing to route either, since the cluster is inside a transition of its own while the
+  listener job runs, and a method throwing it gets a message naming that instead of an incident which says
+  nothing.<br>
+  Two things are worth knowing before you model one. What your method may write into the process instance
+  depends on the listener. An execution listener on `end` completes the way a task completes: what your
+  method changed in the workflow aggregate reaches the instance, so a gateway behind the element decides on
+  it. An execution listener on `start` writes nothing there, because the cluster would keep those values
+  local to the element, where they hide the process variables of the same name and swallow what the
+  element's own task writes under that name; model a task of the process where something has to be written.
+  A task listener writes nothing either, because the cluster refuses a completion carrying variables and
+  names its issue 23702 while doing so. In the latter two your application keeps the change and the cluster
+  learns of it at the next real sync point of that workflow. The
+  [Camunda 7 adapter](https://github.com/vanillabp/camunda7-adapter/wiki/Configuration#listeners-somebody-modelled)
+  writes in the engine's own transaction for every listener, which matters for a module meant to run on
+  both. And under
+  [`name-clash-avoidance: use-prefix`](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-modules#how-name-clashes-are-avoided)
+  a served listener's job type is prefixed with the workflow module id like every other task definition,
+  because that is what it has become - unlike a connector's job type, or a listener's job type no method of
+  yours names, which name something this application does not own. One placement is refused whatever the
+  key says: a `start` execution listener on a start event, because the cluster refuses the whole file over
+  it. Use `end` there, which is what VanillaBP attaches to a start event itself.
 - **An ad-hoc subprocess runs the activities somebody picked, and who picked them is up to you.** The element
   holds activities without sequence flows between them, and *Active elements collection*
   (`zeebe:adHoc activeElementsCollection`) is a FEEL expression naming the ids of the ones to run. It is
@@ -637,6 +684,7 @@ the most specific one wins (see
 | `override-authority` | adapter | none | the authority a TLS certificate is verified against, for a gateway reached under another name than its certificate carries |
 | `workflow-visibility-timeout` | adapter | `PT10S` | how long VanillaBP keeps looking for a workflow this cluster holds but does not report yet, see [below](#the-lag-of-the-query-api) |
 | `allow-connectors` | adapter, module, workflow | `false` | whether an element built from an element template (`zeebe:modelerTemplate`) is left to the runtime which owns it, a Camunda connector in almost every case. With it on, such an element gets no wiring validation and no worker, see [the BPMN model](#the-bpmn-model-for-camunda-8). It resolves at three levels rather than four: the task level is keyed by the task DEFINITION, and a connector's task definition is the connector's own type, which every element using that connector shares, so it could not address one element. The model decides that instead. VanillaBP 1 had this key at the root of `vanillabp.*`, where a more specific level could only turn it ON; here the most specific configured value wins in both directions, so a workflow module may switch OFF what the adapter switched on. Every boot of a module which allows connectors writes a warning naming the elements and what they cost, and no key silences it |
+| `allow-listeners` | adapter, module, workflow | `false` | whether a listener you modelled - a `zeebe:taskListener` of a `zeebe:userTask` or a `zeebe:executionListener` of any element - is served by a `@WorkflowTask` method. Off means a model carrying one does not boot, and the message says what to do; on means one method per listener, the job type of the listener being the task definition. It resolves at three levels rather than four for a reason of its own: the task level is keyed by the task DEFINITION, and whether a listener becomes a task at all is what this key decides, so there is no task definition to key a level by yet. VanillaBP 1 served the task listener of a user task and said nothing about it. Every boot of a module whose listeners are served writes a warning naming them and what they cost, and no key silences it, see [the BPMN model](#the-bpmn-model-for-camunda-8) |
 
 Choose `job-timeout` **longer than the handler's worst-case runtime**. A too-short timeout hands the job to a
 second worker while the first one is still working, and two deliveries running at the same time both reach the
