@@ -114,7 +114,10 @@ of its own rather than a piece of its caller's.
 What stays is the model: a cardinality has to become a collection. A fixed number of rounds still has a home,
 since the collection is a FEEL expression which has to result in an array and `=for i in 1..5 return i` is one.
 The element handed to the handler is then the counter, so `@MultiInstanceElement` answers with the number while
-the index and the total answer as usual. Nothing announced.
+the index and the total answer as usual. That needs the "Input element" field of the modeller
+(`zeebe:loopCharacteristics inputElement`) to be filled: without it the cluster gives the entry of the round no
+name, and there is nothing to hand over. Where a `@WorkflowTask` method asks for the item of such an element, the
+deployment ends the boot and names the task, the element and the field. Nothing announced.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#multi-instance)
 
 ## A client certificate cannot be sent to the cluster
