@@ -15,7 +15,7 @@ the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillab
 1. [Decision tables](#decision-tables)<br>
    How a business rule task finds the decision your module brought, and what the result looks like to your code.
 1. [What reaches the cluster](#what-reaches-the-cluster)<br>
-   The shared values as process variables, and what a worker fetches back.
+   The shared values as process variables, and what a `@TaskParam` of your method reads back out of them.
 1. [Keeping workflow modules apart](#keeping-workflow-modules-apart)<br>
    What the three name-clash-avoidance modes deploy here, what multi-tenancy asks of your cluster,
    what a start says about a name the cluster already held, and when two workflow modules using one
@@ -418,6 +418,61 @@ the aggregate's ID attribute. Camunda 8 has no business key, so that variable is
 again, and it is always written as a string. Worth knowing when you search for instances yourself: the cluster
 stores variables as JSON and compares against that JSON, so `{"name":"id","value":"\"4711\""}` finds the instance
 and `"4711"` without the quotes finds nothing.
+
+### What a `@TaskParam` receives
+
+Binding a value to the type your method declared is VanillaBP's job, not this adapter's. The adapter hands over
+what the job carries and converts nothing. Which types a `@TaskParam` may be declared as, and when a value is
+refused instead of converted, is written down once, in the section *What a `@TaskParam` may be declared as* of
+[`migration-adapter/README.md`](https://github.com/vanillabp/adapter-platform-integration/blob/main/migration-adapter/README.md)
+in `adapter-platform-integration`.
+
+What this page adds is which value your method is given in the first place, because Camunda 8 answers that
+differently from the other engines VanillaBP serves.
+
+The cluster holds JSON. A decimal comes back as a `Double` and a whole number as a `Long`, whatever your
+aggregate shared, and no value a job carries is ever a `BigDecimal`, a `BigInteger` or a `Float`. Declaring one of
+those types still works, VanillaBP converting the `Double` the cluster returned into it. What shows the difference
+is `@TaskParam Object`, which hands your method the class the cluster returned: the same model on Camunda 7 gives
+you a `BigDecimal` where this one gives you a `Double`.
+
+The scale of a decimal is gone. An aggregate sharing `120.50` reads back as `120.5`, on every route and
+whatever `ObjectMapper` you configure. The broker keeps its variables as MessagePack, and MessagePack has no
+decimal type, so the scale is dropped before this adapter ever sees the value. Where the number of decimal places
+carries meaning of its own, share the value as a `String`.
+
+A task without a `zeebe:ioMapping` still gets the value. Zeebe resolves a job's variables up the scope
+hierarchy, so a `@TaskParam` finds a process variable wherever its task sits, on a branch of a parallel gateway or
+inside a subprocess. The same model on Camunda 7 hands your method `null` as soon as the task does not stand
+straight in the process, that engine reading the task's own scope. Worth knowing when you port a model between the
+two, because no message of either adapter names it.
+
+A value your type cannot hold fails the job before it becomes an incident. VanillaBP refuses a conversion
+which would change the number rather than cutting it down silently, so your method is never entered and the
+delivery fails. The cluster hands the job out again, its retries not knowing that the next attempt will read the
+same, and only the last one raises the incident. The message is in the job's `errorMessage`, in the incident of
+type `JOB_NO_RETRIES`, and in this adapter's WARN log, which is the one carrying the stack trace. Until then you
+wait `retry-backoff` per attempt (`PT10S` by default, see [Timeouts and worker settings](#timeouts-and-worker-settings)),
+so lower it for a process whose incidents you want to see quickly.
+
+Five pairs and four refusals, measured on 2026-09-16 against a `camunda/camunda:8.9.19` cluster with one partition
+and secondary storage in the RDBMS mode of the 8.9 line:
+
+| your model maps in | your method declares | what happens |
+| --- | --- | --- |
+| `=total`, a shared `BigDecimal` of `120.50` | `Double` | `120.5` |
+| `=total` | `BigDecimal` | `120.5`, converted from the `Double` the cluster returned |
+| `=total` | `int` | refused, naming the `120` your parameter would have held |
+| `=rate`, a shared `Float` of `0.1f` | `Double` | `0.1` |
+| `=count`, a shared `Long` of `3000000000` | `long` | `3000000000` |
+| `=count` | `int` | refused, naming the `-1294967296` your parameter would have held |
+| `=huge`, a shared `BigInteger` of `9007199254740993` | `long` | `9007199254740993` |
+| `=huge` | `Double` | refused, naming the `9.007199254740992E15` your parameter would have held |
+| `=string(total)`, the text of the decimal | `int` | refused the same way, the text of a number being a number |
+
+The nine rows run in every build of this adapter against a cluster. The two paragraphs about `@TaskParam Object`
+and about the missing input mapping come from that measurement and from nothing else, so read them as what a
+cluster of this line did, not as a promise it will keep.
 
 ## Keeping workflow modules apart
 
