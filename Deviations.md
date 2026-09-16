@@ -106,8 +106,15 @@ against the values it was given. Nothing announced.
 A multi-instance element on Camunda 8 always iterates over a collection, and the engine reports neither the number
 of instances nor, to a nested task, the iteration of the element around it. `@MultiInstanceElement`,
 `@MultiInstanceIndex` and `@MultiInstanceTotal` work nevertheless: the adapter adds input mappings per
-multi-instance element while deploying, which carry the missing values. What stays is the model: a cardinality has
-to become a collection. Nothing announced.
+multi-instance element while deploying, which carry the missing values. That holds across a call activity as well,
+so a task in a called process is told the iteration of its caller, two call activities deep too. A called process
+working on a workflow aggregate of its own is the one case which is told nothing, because it runs a business case
+of its own rather than a piece of its caller's.
+
+What stays is the model: a cardinality has to become a collection. A fixed number of rounds still has a home,
+since the collection is a FEEL expression which has to result in an array and `=for i in 1..5 return i` is one.
+The element handed to the handler is then the counter, so `@MultiInstanceElement` answers with the number while
+the index and the total answer as usual. Nothing announced.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#multi-instance)
 
 ## A client certificate cannot be sent to the cluster

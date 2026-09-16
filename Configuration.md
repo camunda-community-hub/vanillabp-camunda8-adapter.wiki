@@ -319,6 +319,14 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   gets it. `sendSignal` and `startWorkflowByMessage` carry no such check on this adapter, while the Camunda 7
   adapter checks a start by message against its engine - an asymmetry between the two, written down rather than
   closed quietly.
+- **A call activity used for decomposition passes the iteration on.** Where the called process is declared as a
+  `secondaryBpmnProcesses` of the same workflow aggregate, a task in it is told the iterations its call activity
+  sits in, `@MultiInstanceElement` and its siblings naming the BPMN id of the element in the CALLING process. The
+  adapter writes `propagateAllParentVariables="true"` at such a call activity where your model says nothing about
+  it, which is what that model already meant. A call activity of yours saying `false` is left alone, and the task
+  in the called process then learns nothing: you switched the caller's context off, so the values never arrive. A called process with a workflow aggregate of its own learns nothing
+  either, and neither does one whose `zeebe:calledElement processId` is an expression, since the deployment cannot
+  say which process that is.
 - **Expressions** (FEEL) in gateways, timers and multi-instance collections read process variables, so they see
   what the aggregate shares, see [below](#what-reaches-the-cluster). Model decisions as explicit boolean aggregate
   attributes rather than as raw data, see
@@ -833,7 +841,8 @@ That is a short list, and the adapter derives it per worker from the models you 
   by reading it, which is how the delivery finds your aggregate;
 - the multi-instance variables of the iterations around the element the job belongs to, which the adapter injected
   into your model while deploying it. They are what `@MultiInstanceIndex`, `@MultiInstanceTotal` and
-  `@MultiInstanceElement` are answered from;
+  `@MultiInstanceElement` are answered from. Where the element sits in a process another one calls, the iterations
+  of the CALL ACTIVITY count too, so the list covers every place that process is called from;
 - every variable a `@TaskParam` of the methods serving that element asks for. VanillaBP reads those names off your
   annotations while it wires your application, so the list follows your code: adding a parameter to a method is all
   it takes for its variable to travel with the job, whether or not your BPMN model mentions the name anywhere. The

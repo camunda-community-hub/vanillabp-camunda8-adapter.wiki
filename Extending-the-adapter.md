@@ -33,6 +33,13 @@ model: two adapter ids may avoid name clashes differently, and then the identifi
 own element id and nothing about the iteration it runs in, so the chain is model knowledge the adapter read while
 deploying. Ask it while you serve a job, not while you wire: what it holds grows with the pipeline.
 
+Where the element belongs to a process another one calls, the answer begins with the elements enclosing the CALL
+ACTIVITY and ends with the ones enclosing the element itself. That part of the chain is worked out once all BPMN
+files of a workflow module are wired, which is the last thing to reach the registry, so the boundary between
+wiring and serving a job matters here more than anywhere else. The elements it names may also cover more call
+paths than the instance at hand took; the variables of a path which did not run are not in the job, and reading
+the values rather than the names is what keeps that straight.
+
 ## Reading a model without changing it
 
 `Camunda8TaskWiring.readUserTasksOf(model, bpmnProcessId, workflowModuleId, filename)` reports the
