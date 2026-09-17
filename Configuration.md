@@ -863,6 +863,11 @@ start to VanillaBP, which copies them into the aggregate it builds for you, so t
 where no workflow service serves the BPMN process at all, the id variable cannot be named, and asking for
 everything is better than asking for a list which may be missing the one name the handler needs.
 
+A method wired by the BPMN element rather than by the job type is part of that list too. `@WorkflowTask(id =
+"FE_byId")` names the element and never the job type, so the adapter asks for the parameters of both names. Asking
+for the job type alone left such a method without the variable it declares, and the delivery then failed with the
+message below rather than handing it a null.
+
 The escape hatch is `fetch-variables: all`, and a `@TaskParam` no longer needs it: the name it spells out is part
 of the derived list. What is left for it is a variable reaching a handler under a name no annotation carries,
 assembled while the delivery runs. Such a read is not silently answered with a null - it fails the delivery with a
