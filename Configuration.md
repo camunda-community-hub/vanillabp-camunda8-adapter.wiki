@@ -15,7 +15,9 @@ the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillab
 1. [Decision tables](#decision-tables)<br>
    How a business rule task finds the decision your module brought, and what the result looks like to your code.
 1. [What reaches the cluster](#what-reaches-the-cluster)<br>
-   The shared values as process variables, and what a `@TaskParam` of your method reads back out of them.
+   The shared values as process variables, and what a `@TaskParam` of your method reads back out of them. What the
+   cluster makes of a value on the way in is a page of its own,
+   [What becomes of a shared value](What-becomes-of-a-shared-value).
 1. [Keeping workflow modules apart](#keeping-workflow-modules-apart)<br>
    What the three name-clash-avoidance modes deploy here, what multi-tenancy asks of your cluster,
    what a start says about a name the cluster already held, and when two workflow modules using one
@@ -427,6 +429,9 @@ again, and it is always written as a string. Worth knowing when you search for i
 stores variables as JSON and compares against that JSON, so `{"name":"id","value":"\"4711\""}` finds the instance
 and `"4711"` without the quotes finds nothing.
 
+What the cluster makes of each of those values, the decimal place it drops and the whole number it refuses, is
+[What becomes of a shared value](What-becomes-of-a-shared-value).
+
 ### What a `@TaskParam` receives
 
 Binding a value to the type your method declared is VanillaBP's job, not this adapter's. The adapter hands over
@@ -447,7 +452,8 @@ you a `BigDecimal` where this one gives you a `Double`.
 The scale of a decimal is gone. An aggregate sharing `120.50` reads back as `120.5`, on every route and
 whatever `ObjectMapper` you configure. The broker keeps its variables as MessagePack, and MessagePack has no
 decimal type, so the scale is dropped before this adapter ever sees the value. Where the number of decimal places
-carries meaning of its own, share the value as a `String`.
+carries meaning of its own, share the value as a `String`, and read
+[What becomes of a shared value](What-becomes-of-a-shared-value) for what else the way out changes.
 
 A task without a `zeebe:ioMapping` still gets the value. Zeebe resolves a job's variables up the scope
 hierarchy, so a `@TaskParam` finds a process variable wherever its task sits, on a branch of a parallel gateway or

@@ -22,6 +22,8 @@ only adds what a user of THIS adapter has to know:
    The dependencies per platform, and the smallest configuration which runs.
 1. [Configuration](Configuration)<br>
    Connecting to a cluster, all keys below `vanillabp.adapters.<id>.*`, and what your BPMN model has to look like.
+1. [What becomes of a shared value](What-becomes-of-a-shared-value)<br>
+   What the cluster stores as itself, the decimal place it drops and the whole number it refuses.
 1. [Deviations](Deviations)<br>
    Where this adapter does not deliver what VanillaBP promises.
 1. [Cluster APIs](Cluster-APIs)<br>
