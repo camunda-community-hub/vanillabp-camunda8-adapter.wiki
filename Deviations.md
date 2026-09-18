@@ -12,6 +12,7 @@ like in VanillaBP.
 1. [`cancelUserTask` is not supported](#cancelusertask-is-not-supported)
 1. [`@TaskEvent CANCELED` is not delivered for service tasks](#taskevent-canceled-is-not-delivered-for-service-tasks)
 1. [A cancelled workflow reports no end](#a-cancelled-workflow-reports-no-end)
+1. [A business key exists from cluster 8.10 on](#a-business-key-exists-from-cluster-810-on)
 1. [Conditional events do not exist](#conditional-events-do-not-exist)
 1. [Multi-instance has no loop cardinality](#multi-instance-has-no-loop-cardinality)
 1. [A client certificate cannot be sent to the cluster](#a-client-certificate-cannot-be-sent-to-the-cluster)
@@ -93,6 +94,22 @@ completes, and a cancelled one is removed without them, so the kind `TERMINATED`
 same event type from 8.10 and therefore on a line built against it. That the notification does not name the end
 event reached is structural, since the listener sits on the process element rather than on the end event.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#the-end-of-a-workflow)
+
+## A business key exists from cluster 8.10 on
+
+VanillaBP names a workflow by its workflow aggregate, and where a BPMS keeps a business key of its own that
+key carries the aggregate's id. Camunda 7 has done that from the beginning. A Camunda 8 cluster before 8.10
+has no such value at all, so the variable named after the aggregate's id attribute is the only name an
+instance carries.
+
+Cluster 8.10 is the first with a business id on an instance, so from then on an instance can hold two names
+at once. This adapter does not write that business id and does not report it yet, on any line, so a workflow
+somebody started past VanillaBP with a business id of its own stays as invisible on 8.10 as it is on the
+older lines. The platform refuses a workflow whose business key says something other than the aggregate's id,
+and that refusal starts working here the day this adapter reports the value.
+
+Closed by a line built against 8.10 or later which reports the business id. 8.10 is in alpha, see the
+[which release line to use](Home#which-release-line-to-use).
 
 ## Conditional events do not exist
 
