@@ -41,6 +41,7 @@ These are the answers to a job the cluster handed out.
 | Report a task as failed, so the cluster counts retries down and raises an incident | `newFailCommand` | Job | the method threw, or its transaction did not commit |
 | Raise a BPMN error | `newThrowErrorCommand` | Job | the method threw a `TaskException` |
 | Keep the job locked while an asynchronous task waits for its `completeTask` | `newUpdateTimeoutCommand` | Job | asynchronous tasks only, see [`async-task-lock-renewal`](Configuration#timeouts-and-worker-settings) |
+| Ask whether the OTHER tasks of the same workflow are still there | `newUpdateTimeoutCommand`, and `newUpdateUserTaskCommand` where the module has Camunda-managed user tasks | Job, user task | after every job of a workflow which has other tasks open, see [`@TaskEvent CANCELED`](Deviations#taskevent-canceled-arrives-at-the-next-wake-up-of-the-workflow) |
 
 ## What your code triggers
 
@@ -56,10 +57,17 @@ Everything here runs in phase two, dispatched by the transaction outbox after yo
 | Cancel an asynchronous task by a BPMN error | `newThrowErrorCommand` | Job | `cancelTask` |
 | Complete a user task | `newCompleteUserTaskCommand` | User task | `completeUserTask` |
 | Check that a task or user task still exists before the local transaction commits | `newUpdateTimeoutCommand`, `newUpdateUserTaskCommand` | Job, user task | before every complete or cancel, and for the awareness probe of a task |
+| Ask the engine whether it holds a workflow, before the search is asked | `newModifyProcessInstanceCommand`, or `newAssignProcessInstanceBusinessIdCommand` once this adapter writes the business id | Process instance | wherever VanillaBP holds the cluster's own key of the workflow and something waits for the answer |
 | Push a changed workflow aggregate | `newSetVariablesCommand` | Variable | `aggregateChanged` |
 
 The existence checks change nothing in the workflow. The user-task one is an update carrying only the action
 `io.vanillabp:probe`, which does fire task listeners a modeller attached to updating.
+
+The question put to the engine changes nothing either, and for a sharper reason: the command is one the cluster
+REFUSES. The modification names the element id `vanillabp-existence-probe`, which no model has, so a live instance
+answers 400 and a key the engine has forgotten answers 404 - the refusal is the answer and nothing is written. A
+model which happens to carry that element id is found while it is deployed, the boot names it, and no such
+question is asked about a workflow of that process.
 
 They are not entirely without effect either, and the effect is deliberate: asking whether a job is still there is an
 update of its timeout, so the probe RENEWS that job's lock. The cluster then waits the full lock window again before
@@ -97,7 +105,8 @@ there.
 
 ## What the adapter never calls
 
-No instance is cancelled, modified or migrated by this adapter, no decision is evaluated, no topology or status
-request is sent, and no variable is read back from the cluster: the workflow aggregate in your database is the
-state VanillaBP works with. A cluster which refuses everything not listed on this page runs a VanillaBP application
+No instance is cancelled or migrated by this adapter, no decision is evaluated, no topology or status request is
+sent, and no variable is read back from the cluster: the workflow aggregate in your database is the state
+VanillaBP works with. The one modification the adapter sends is the question above, which the cluster refuses and
+which therefore changes nothing. A cluster which refuses everything not listed on this page runs a VanillaBP application
 without any loss.

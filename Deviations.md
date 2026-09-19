@@ -10,8 +10,8 @@ like in VanillaBP.
 1. [The cluster has to be one the adapter can search](#the-cluster-has-to-be-one-the-adapter-can-search)
 1. [An operation on a workflow this node never touched may not find it](#an-operation-on-a-workflow-this-node-never-touched-may-not-find-it)
 1. [`cancelUserTask` is not supported](#cancelusertask-is-not-supported)
-1. [`@TaskEvent CANCELED` is not delivered for service tasks](#taskevent-canceled-is-not-delivered-for-service-tasks)
-1. [A cancelled workflow reports no end](#a-cancelled-workflow-reports-no-end)
+1. [`@TaskEvent CANCELED` arrives at the next wake-up of the workflow](#taskevent-canceled-arrives-at-the-next-wake-up-of-the-workflow)
+1. [A cancelled workflow reports no end before line 8.10](#a-cancelled-workflow-reports-no-end-before-line-810)
 1. [A business key exists from cluster 8.10 on](#a-business-key-exists-from-cluster-810-on)
 1. [Conditional events do not exist](#conditional-events-do-not-exist)
 1. [Multi-instance has no loop cardinality](#multi-instance-has-no-loop-cardinality)
@@ -80,21 +80,37 @@ operation throws a guiding error naming your release line rather than pretending
 needs arrive with 8.10, so support for it can only ever come on a line built against 8.10 or later.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#cancel-user-task)
 
-## `@TaskEvent CANCELED` is not delivered for service tasks
+## `@TaskEvent CANCELED` arrives at the next wake-up of the workflow
 
-An open asynchronous task whose activity is canceled (interrupting boundary event, instance termination) notifies
-nobody, because Zeebe does not tell workers about canceled jobs. The 8.10 line brings a `cancel` execution
-listener, but a cluster takes it on the process element alone, where it reports a terminated instance rather
-than an activity a boundary event took away, so it answers a different question from this one.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#task-cancellation-is-not-reported)
+Zeebe tells no worker about a job it took away, so an open asynchronous task whose activity is canceled by an
+interrupting boundary event notifies nobody at the moment it goes. The event arrives one moment later instead:
+whenever the cluster hands your application a job of that workflow, VanillaBP looks at the tasks it still
+believes are open in it, asks the cluster about each of them, and reports the ones which are gone as
+`CANCELED`.
 
-## A cancelled workflow reports no end
+What is left of the deviation is the timing. A workflow which walks into a timer or a message wait after the
+boundary event produces no job, so nothing wakes your application up and the cancellation waits for whatever
+comes next: the next job of that workflow, the end of the workflow, or the next operation which names the
+task.
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#task-cancellation-arrives-at-the-next-wake-up-not-at-the-moment)
 
-`@WorkflowEnded` methods are called for COMPLETED instances only: the cluster runs end listeners when an instance
-completes, and a cancelled one is removed without them, so the kind `TERMINATED` never arrives. What this waits on
-is the `cancel` execution listener of the process element, which the 8.10 line has, and therefore on a line built
-against it. That the notification does not name the end
-event reached is structural, since the listener sits on the process element rather than on the end event.
+## A cancelled workflow reports no end before line 8.10
+
+What a `@WorkflowEnded` method hears depends on your release line.
+
+From the 8.10 line on it hears both kinds. The `cancel` execution listener of the process element fires when
+an instance is terminated through the API, so such an instance reports the kind `TERMINATED`, and VanillaBP
+then reports every task it still believes is open in that instance as `CANCELED`. On the lines before that
+one the cluster runs end listeners for COMPLETED instances only, a cancelled instance is removed without
+them, and the kind `TERMINATED` never arrives. The boot of a workflow module on such a line names every BPMN
+process this is about.
+
+Two paths are not cancelations on any line. A terminate end event and an interrupting event subprocess both
+COMPLETE the instance, so the end listener runs and your method hears `COMPLETED`, although an open task may
+have gone with it.
+
+That the notification does not name the end event reached is structural on every line, since the listener
+sits on the process element rather than on the end event.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#the-end-of-a-workflow)
 
 ## A business key exists from cluster 8.10 on
