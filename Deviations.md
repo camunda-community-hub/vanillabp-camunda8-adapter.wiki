@@ -83,15 +83,17 @@ needs arrive with 8.10, so support for it can only ever come on a line built aga
 ## `@TaskEvent CANCELED` is not delivered for service tasks
 
 An open asynchronous task whose activity is canceled (interrupting boundary event, instance termination) notifies
-nobody, because Zeebe does not tell workers about canceled jobs. The `canceling` event type it needs landed in
-8.10.0-alpha2, so this can only ever work on a line built against 8.10 or later.
+nobody, because Zeebe does not tell workers about canceled jobs. The 8.10 line brings a `cancel` execution
+listener, but a cluster takes it on the process element alone, where it reports a terminated instance rather
+than an activity a boundary event took away, so it answers a different question from this one.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#task-cancellation-is-not-reported)
 
 ## A cancelled workflow reports no end
 
 `@WorkflowEnded` methods are called for COMPLETED instances only: the cluster runs end listeners when an instance
-completes, and a cancelled one is removed without them, so the kind `TERMINATED` never arrives. This waits on the
-same event type from 8.10 and therefore on a line built against it. That the notification does not name the end
+completes, and a cancelled one is removed without them, so the kind `TERMINATED` never arrives. What this waits on
+is the `cancel` execution listener of the process element, which the 8.10 line has, and therefore on a line built
+against it. That the notification does not name the end
 event reached is structural, since the listener sits on the process element rather than on the end event.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#the-end-of-a-workflow)
 

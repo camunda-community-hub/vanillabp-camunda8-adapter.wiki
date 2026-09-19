@@ -260,25 +260,16 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   VanillaBP or to one of its extensions and is none of this: those listeners are served whatever you
   configure.<br>
   With the key on, one method serves one event of one element, and the event is in the wiring rather than in
-  the method. A `@TaskEvent` parameter receives `CREATED` whenever the modelled listener fires, whatever
-  moment you picked for it, and `CANCELED` when the element the listener sits on is canceled. Those are the
-  two events a listener knows. Where a method has to tell two of your own listeners apart, model two
-  listeners with a job type each and write a method per job type, and let those methods name the job type: `@WorkflowTask(id = ...)` names the
+  the method. A `@TaskEvent` parameter receives `CREATED` for every listener, whatever the listener's own
+  event is, because `TaskEvent.Event` has no value for `creating`, `assigning`, `updating`, `completing` or
+  `canceling`. Where a method has to tell two events apart, model two listeners with a job type each and
+  write a method per job type, and let those methods name the job type: `@WorkflowTask(id = ...)` names the
   element and cannot tell two listeners of it apart. Two listeners of one element under ONE job type, and a
   method declaring `@TaskId`, each keep your application from starting with a message naming the element and
   the way out - a listener job is completed the moment your method returns, so its task can never stay open.
   `TaskException` has nothing to route either, since the cluster is inside a transition of its own while the
   listener job runs, and a method throwing it gets a message naming that instead of an incident which says
   nothing.<br>
-  You are told when the element is canceled, and you need no listener of your own for it. VanillaBP writes
-  a cancel listener beside every listener it serves, carrying the same job type, so the cancellation
-  arrives as `CANCELED` at the method which already serves that listener. An interrupting boundary event or
-  a terminating end event takes the element away without your own listener ever firing, which is what this
-  is for. A listener you modelled on `canceling` yourself gets none, because it already hears that moment.
-  A method WITHOUT a `@TaskEvent` parameter subscribes to `CREATED` alone and hears no
-  cancellation, so add the parameter where the cancellation matters. A cancel execution listener exists
-  from cluster 8.10 on: on the 8.8 and 8.9 lines of this adapter only a listener of a Camunda-managed user
-  task can be told, and the boot names the listeners which hear none.<br>
   Two things are worth knowing before you model one. What your method may write into the process instance
   depends on the listener. An execution listener on `end` completes the way a task completes: what your
   method changed in the workflow aggregate reaches the instance, so a gateway behind the element decides on
