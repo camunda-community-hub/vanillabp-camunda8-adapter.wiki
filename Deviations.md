@@ -126,10 +126,10 @@ task.
 What a `@WorkflowEnded` method hears depends on your release line.
 
 From the 8.10 line on it hears both kinds. The `cancel` execution listener of the process element fires when
-an instance is terminated through the API, so such an instance reports the kind `TERMINATED`, and VanillaBP
+an instance is terminated through the API, so such an instance reports the kind `CANCELED`, and VanillaBP
 then reports every task it still believes is open in that instance as `CANCELED`. On the lines before that
 one the cluster runs end listeners for COMPLETED instances only, a cancelled instance is removed without
-them, and the kind `TERMINATED` never arrives. The boot of a workflow module on such a line names every BPMN
+them, and the kind `CANCELED` never arrives. The boot of a workflow module on such a line names every BPMN
 process this is about.
 
 Two paths are not cancelations on any line. A terminate end event and an interrupting event subprocess both
