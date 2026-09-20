@@ -88,6 +88,13 @@ whenever the cluster hands your application a job of that workflow, VanillaBP lo
 believes are open in it, asks the cluster about each of them, and reports the ones which are gone as
 `CANCELED`.
 
+The question is asked per record, so one Camunda-managed user task in a model costs the other tasks of it
+nothing. A user task is delivered through its listener job and VanillaBP keeps the USER-TASK key for it, which a
+job command answers "not found" for as long as the task is open - so a record naming such a user task is left
+alone, while the service tasks of the same workflow are reported as usual. Two cases stay wide: a BPMN process
+you declare without deploying a model, where nothing says which of its tasks is a user task, and a record which
+kept no task definition at all.
+
 What is left of the deviation is the timing. A workflow which walks into a timer or a message wait after the
 boundary event produces no job, so nothing wakes your application up and the cancellation waits for whatever
 comes next: the next job of that workflow, the end of the workflow, or the next operation which names the

@@ -41,7 +41,8 @@ These are the answers to a job the cluster handed out.
 | Report a task as failed, so the cluster counts retries down and raises an incident | `newFailCommand` | Job | the method threw, or its transaction did not commit |
 | Raise a BPMN error | `newThrowErrorCommand` | Job | the method threw a `TaskException` |
 | Keep the job locked while an asynchronous task waits for its `completeTask` | `newUpdateTimeoutCommand` | Job | asynchronous tasks only, see [`async-task-lock-renewal`](Configuration#timeouts-and-worker-settings) |
-| Ask whether the OTHER tasks of the same workflow are still there | `newUpdateTimeoutCommand`, and `newUpdateUserTaskCommand` where the module has Camunda-managed user tasks | Job, user task | after every job of a workflow which has other tasks open, see [`@TaskEvent CANCELED`](Deviations#taskevent-canceled-arrives-at-the-next-wake-up-of-the-workflow) |
+| Ask whether the OTHER tasks of the same workflow are still there | `newUpdateTimeoutCommand` | Job | after every job of a workflow which has other tasks open, and never for a record naming a Camunda-managed user task, see [`@TaskEvent CANCELED`](Deviations#taskevent-canceled-arrives-at-the-next-wake-up-of-the-workflow) |
+| Activate a job with a lease, and carry its token on the answer | `withLease` on the worker, `withLeaseToken` on the answer | Job | from the 8.10 line on, where `job-lease` says so, and only for the workers which hold a job from the activation to the answer, see [a job somebody else holds](Configuration#a-job-somebody-else-holds) |
 
 ## What your code triggers
 

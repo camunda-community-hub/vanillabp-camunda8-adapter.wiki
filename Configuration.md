@@ -752,6 +752,8 @@ the most specific one wins (see
 | `max-http-connections` | adapter | the client's | how many HTTP connections the REST transport may open |
 | `override-authority` | adapter | none | the authority a TLS certificate is verified against, for a gateway reached under another name than its certificate carries |
 | `workflow-visibility-timeout` | adapter | `PT10S` | how long VanillaBP keeps looking for a workflow this cluster holds but does not report yet, see [below](#the-lag-of-the-query-api) |
+| `ended-workflow-visibility-timeout` | adapter | `PT3S` | the same window for a workflow the ENGINE no longer holds, where all that is still on its way into the query API is the end of that workflow. The adapter asks the engine before it searches, so it knows which of the two cases it is in, see [below](#the-lag-of-the-query-api) |
+| `job-lease` | adapter | none, and it has to be set | whether the jobs this adapter holds from the activation to the answer are activated with a lease. On a release line whose cluster has one, a missing value ends the boot: a lease cannot be taken back per job, so it is not something to default into. On 8.8 and 8.9 the key is accepted and ignored with one line in the log, so one configuration serves an application on either line. See [a job somebody else holds](#a-job-somebody-else-holds) |
 | `allow-connectors` | adapter, module, workflow | `false` | whether an element built from an element template (`zeebe:modelerTemplate`) is left to the runtime which owns it, a Camunda connector in almost every case. With it on, such an element gets no wiring validation and no worker, see [the BPMN model](#the-bpmn-model-for-camunda-8). It resolves at three levels rather than four: the task level is keyed by the task DEFINITION, and a connector's task definition is the connector's own type, which every element using that connector shares, so it could not address one element. The model decides that instead. VanillaBP 1 had this key at the root of `vanillabp.*`, where a more specific level could only turn it ON; here the most specific configured value wins in both directions, so a workflow module may switch OFF what the adapter switched on. Every boot of a module which allows connectors writes a warning naming the elements and what they cost, and no key silences it |
 | `allow-listeners` | adapter, module, workflow | `false` | whether a listener you modelled - a `zeebe:taskListener` of a `zeebe:userTask` or a `zeebe:executionListener` of any element - is served by a `@WorkflowTask` method. Off means a model carrying one does not boot, and the message says what to do; on means one method per listener, the job type of the listener being the task definition. It resolves at three levels rather than four for a reason of its own: the task level is keyed by the task DEFINITION, and whether a listener becomes a task at all is what this key decides, so there is no task definition to key a level by yet. VanillaBP 1 served the task listener of a user task and said nothing about it. Every boot of a module whose listeners are served writes a warning naming them and what they cost, and no key silences it, see [the BPMN model](#the-bpmn-model-for-camunda-8) |
 
@@ -916,6 +918,16 @@ it keeps asking for this long instead of reporting the workflow as unknown. That
 then correlate the message which lets it continue" work in one go. Raise it for a slow exporter; a workflow nobody
 started still fails immediately, so raising it costs nothing but patience in the case it was raised for.
 
+`ended-workflow-visibility-timeout` covers the other half of the same lag, and it is much shorter. Before the
+adapter searches, it asks the ENGINE whether it still holds the workflow, which the engine answers from the
+partition in a millisecond or two. A workflow it no longer holds ended, and it has been in the query API for as
+long as it ran, so the only thing still on its way there is the END of it: measured in September 2026 that took
+176 to 445 ms on 8.10.0-alpha5, 255 ms on 8.9.19 and 2068 ms on 8.8.37. Three seconds covers the slowest of them,
+and it is one number for every line because a cluster may be newer than the line you build against. It is not
+zero, because a workflow which starts and ends within milliseconds is gone from the engine before the query API
+has heard of it at all, and reporting such a workflow as unknown would send the next operation of a migration to
+the other BPMS.
+
 The same window applies where a push of a changed aggregate has to find the scope a task runs in: that scope, too,
 is read from the query API. If it stays unknown, the adapter warns and skips the push instead of writing at the
 workflow's own scope, which every branch of the workflow reads - a value meant for one iteration of a
@@ -994,6 +1006,52 @@ is reported to the cluster as failed. The cluster then counts the job's remainin
 and raises an incident once they are used up; Operate shows it, and resolving it means fixing the cause and
 retrying the job there. VanillaBP owns the transaction of a job it delivers, so the guiding message naming the
 conflict is logged by the application before the job is reported as failed.
+
+### A job somebody else holds
+
+`job-lease` decides whether the jobs this adapter holds from the activation to the answer are activated with a
+lease. From the 8.10 line on a leased job carries a token, and the cluster takes the completion, the failure and
+the BPMN error of that job only from whoever holds the current one. Every new activation of the job hands out a
+fresh token and makes the one before it stale.
+
+The case it is for is a lock which expires while your handler is still running. The cluster hands the job out
+again, your method runs a second time, and both runs try to answer. Without a lease the first answer wins, which
+is the one carrying the values of the OLDER run, and the newer run finds the job gone and logs a warning. With a
+lease the older answer is refused, and the workflow continues with what the run which finished last wrote. The
+work is done twice either way, which is what `job-timeout` is there to prevent; a lease only makes the outcome the
+better of the two.
+
+```yaml
+vanillabp:
+  adapters:
+    myengine:
+      type: camunda8
+      job-lease: use          # or: do-not-use
+```
+
+There is no default, and on a line which can lease the boot stops until you write one of the two values. The
+reason is that a lease cannot be taken back. No command removes one, and a worker of the same job type which does
+not lease never sees a leased job again. So an application which leased jobs and then moves BACK to the 8.9 line
+leaves those jobs standing: its new workers do not lease, and the cluster keeps the leased jobs for a leasing
+worker which no longer exists. The same holds for two applications side by side under the name-clash avoidance
+modes `use-prefix` and `none`, where two adapter ids can share a job type: an application still on 8.9 starves on
+exactly the jobs the 8.10 one leased. Under the default mode the job type carries the adapter id, so there the
+case does not arise.
+
+Not every worker leases. The ones which do are those holding their job from the activation to the answer: the
+user-task listeners, the listeners you modelled, the cancel listeners VanillaBP writes, the start events the
+cluster fires itself and the end of a workflow. A task worker leases only where none of the tasks it serves can
+stay open, because a task completed later through `ProcessService#completeTask` is completed by a dispatcher which
+holds no token. One asynchronous task definition among the ones a job type serves is enough to switch the lease
+off for that worker.
+
+On 8.8 and 8.9 the key is read, ignored and reported in one line of the boot log. Nothing there has a lease, so
+an application which moves between lines keeps one configuration.
+
+One more thing to check before you switch it on: an extension which opens workers of its own on the same cluster
+has to lease with the adapter. Two components serving one job type with different opinions is the starvation the
+ratchet describes, and the extension's workers are the ones which would starve. Leave the key at `do-not-use`
+while an extension of yours has not followed.
 
 ### A restart while work is in flight
 
