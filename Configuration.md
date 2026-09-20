@@ -1063,6 +1063,12 @@ Where the listener belongs to somebody else - a connector, a worker you do not r
 that element at all: to such a worker the probe is a real update, and a job nobody answers leaves the task in
 state `UPDATING` for fifteen seconds while assigning and completing it are refused.
 
+One thing to know if you run with very few execution slots. The update does not return until the listener job it
+fired has been answered, and where your application serves that listener the answer comes from one of your own
+[slots](#how-many-handlers-run-at-once). The probe holds the slot it runs on while a second slot serves the job,
+so an application with `worker-threads: 1` and a served `updating` listener waits out the cluster's fifteen
+seconds and learns nothing. No task is harmed by that, the wake-up is just slow.
+
 The workflow itself is asked about first, once, whatever this key says. That question is a command the engine
 refuses, it costs one to two milliseconds, and where the engine no longer holds the instance it answers for every
 task of that workflow at once.
