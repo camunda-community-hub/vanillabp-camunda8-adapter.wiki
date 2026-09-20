@@ -432,6 +432,36 @@ and `"4711"` without the quotes finds nothing.
 What the cluster makes of each of those values, the decimal place it drops and the whole number it refuses, is
 [What becomes of a shared value](What-becomes-of-a-shared-value).
 
+### The aggregate's id as the business id
+
+From cluster 8.9 on a process instance carries a **business id**, and this adapter can write the workflow
+aggregate's id into it:
+
+```yaml
+vanillabp:
+  adapters:
+    c8:
+      aggregate-id-as-business-id: true    # default: false
+```
+
+It is there for you to read. Operate shows the business id where you look first, and the variable above is two
+clicks further away, so tracing a workflow back to its aggregate gets shorter. Nothing else changes: VanillaBP
+keeps finding a workflow by the variable and never reads this field back, and searching by business id reads the
+same index as every other search, so it is no shortcut either.
+
+Off by default, because the field is yours until this adapter takes it. Assigning a business id is single and
+irreversible, so an installation which wants its own value there would lose it without being asked. Three more
+things follow from that:
+
+- the id is written when the workflow is CREATED and never assigned afterwards, so a workflow somebody else
+  started keeps whatever business id it has;
+- an aggregate id longer than the cluster's limit of 256 characters is **cut** to that length rather than
+  refused. Nothing reads it back, and refusing at the start of a workflow would be the worst place for a refusal.
+  The boot says so once, and nothing is written per started workflow;
+- on the 8.8 line the field does not exist - a create carrying one is answered with `400` - so the key is
+  accepted there, nothing is sent, and the boot says so in one line. One configuration serves an application on
+  either line.
+
 ### What a `@TaskParam` receives
 
 Binding a value to the type your method declared is VanillaBP's job, not this adapter's. The adapter hands over
@@ -1006,6 +1036,36 @@ is reported to the cluster as failed. The cluster then counts the job's remainin
 and raises an incident once they are used up; Operate shows it, and resolving it means fixing the cause and
 retrying the job there. VanillaBP owns the transaction of a job it delivers, so the guiding message naming the
 conflict is logged by the application before the job is reported as failed.
+
+### Asking about open user tasks
+
+Whenever the cluster hands your application a job, VanillaBP looks at the other tasks it believes are open in
+that workflow and reports the ones which are gone as `CANCELED`, see
+[`@TaskEvent CANCELED` arrives at the next wake-up](Deviations#taskevent-canceled-arrives-at-the-next-wake-up-of-the-workflow).
+The user tasks among them are left out of that question by default, and `probe-open-user-tasks` adds them:
+
+```yaml
+vanillabp:
+  adapters:
+    c8:
+      probe-open-user-tasks: true    # default: false
+```
+
+You want it where a user task of yours can disappear past VanillaBP: a task list completing it, an operator, a
+second application on the same cluster. You do not want it for the everyday case, because VanillaBP writes a
+`canceling` listener next to every user task it manages and the cluster reports `CANCELED` straight from there.
+
+What the question costs is one round trip per open user task of a workflow which is still running, five to
+twenty milliseconds each, and one side effect. The command is an update which changes nothing, and the cluster
+fires a modelled `updating` task listener on it anyway. Where your application serves that listener, VanillaBP
+recognises the job it caused and closes it without calling your method, so you pay one job and nothing else.
+Where the listener belongs to somebody else - a connector, a worker you do not run - VanillaBP sends no probe for
+that element at all: to such a worker the probe is a real update, and a job nobody answers leaves the task in
+state `UPDATING` for fifteen seconds while assigning and completing it are refused.
+
+The workflow itself is asked about first, once, whatever this key says. That question is a command the engine
+refuses, it costs one to two milliseconds, and where the engine no longer holds the instance it answers for every
+task of that workflow at once.
 
 ### A job somebody else holds
 

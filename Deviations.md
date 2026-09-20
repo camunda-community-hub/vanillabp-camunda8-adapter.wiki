@@ -12,7 +12,7 @@ like in VanillaBP.
 1. [`cancelUserTask` is not supported](#cancelusertask-is-not-supported)
 1. [`@TaskEvent CANCELED` arrives at the next wake-up of the workflow](#taskevent-canceled-arrives-at-the-next-wake-up-of-the-workflow)
 1. [A cancelled workflow reports no end before line 8.10](#a-cancelled-workflow-reports-no-end-before-line-810)
-1. [A business key exists from cluster 8.10 on](#a-business-key-exists-from-cluster-810-on)
+1. [A business key is never read back](#a-business-key-is-never-read-back)
 1. [Conditional events do not exist](#conditional-events-do-not-exist)
 1. [Multi-instance has no loop cardinality](#multi-instance-has-no-loop-cardinality)
 1. [A client certificate cannot be sent to the cluster](#a-client-certificate-cannot-be-sent-to-the-cluster)
@@ -88,12 +88,32 @@ whenever the cluster hands your application a job of that workflow, VanillaBP lo
 believes are open in it, asks the cluster about each of them, and reports the ones which are gone as
 `CANCELED`.
 
-The question is asked per record, so one Camunda-managed user task in a model costs the other tasks of it
+The cheapest question comes first. VanillaBP asks the ENGINE whether it still holds the process instance those
+tasks belong to, once per workflow rather than once per task, and a "not found" there answers the whole list:
+an instance the engine has forgotten holds nothing open. Only where the instance is still running is a task
+asked about on its own.
+
+The task question is asked per record, so one Camunda-managed user task in a model costs the other tasks of it
 nothing. A user task is delivered through its listener job and VanillaBP keeps the USER-TASK key for it, which a
 job command answers "not found" for as long as the task is open - so a record naming such a user task is left
-alone, while the service tasks of the same workflow are reported as usual. Two cases stay wide: a BPMN process
-you declare without deploying a model, where nothing says which of its tasks is a user task, and a record which
-kept no task definition at all.
+alone, while the service tasks of the same workflow are reported as usual. Three cases stay wide: a BPMN process
+you declare without deploying a model, where nothing says which of its tasks is a user task; a record which
+kept no task definition at all; and a user task carrying an `updating` listener of a job type your application
+does not serve, which is the one below.
+
+A user task is not asked about by default, and
+[`probe-open-user-tasks`](Configuration#asking-about-open-user-tasks) is what adds the question. You need it
+where a user task can be completed or removed past VanillaBP - a task list completing it, or an operator - and
+you do not need it for the everyday case, because VanillaBP writes a `canceling` listener next to every user
+task it manages and the cluster reports `CANCELED` straight from there.
+
+Where you switch it on, know what the question costs. It is an empty update, and the cluster fires a modelled
+`updating` task listener on it although nothing changes. VanillaBP recognises the job it caused - by the action
+it sent and by the empty list of changed attributes - and closes it without calling your method, so a listener
+YOUR application serves costs one job and nothing else. A listener of a job type your application does not serve
+is a different matter: to that worker the probe is a real update, and a job nobody answers leaves the task in
+state `UPDATING` for fifteen seconds while assigning and completing it are refused. VanillaBP therefore sends no
+probe for such an element at all and says nothing about its tasks.
 
 What is left of the deviation is the timing. A workflow which walks into a timer or a message wait after the
 boundary event produces no job, so nothing wakes your application up and the cancellation waits for whatever
@@ -120,21 +140,23 @@ That the notification does not name the end event reached is structural on every
 sits on the process element rather than on the end event.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#the-end-of-a-workflow)
 
-## A business key exists from cluster 8.10 on
+## A business key is never read back
 
 VanillaBP names a workflow by its workflow aggregate, and where a BPMS keeps a business key of its own that
-key carries the aggregate's id. Camunda 7 has done that from the beginning. A Camunda 8 cluster before 8.10
-has no such value at all, so the variable named after the aggregate's id attribute is the only name an
+key carries the aggregate's id. Camunda 7 has done that from the beginning. A Camunda 8 cluster before 8.9 has
+no such value at all, so there the variable named after the aggregate's id attribute is the only name an
 instance carries.
 
-Cluster 8.10 is the first with a business id on an instance, so from then on an instance can hold two names
-at once. This adapter does not write that business id and does not report it yet, on any line, so a workflow
-somebody started past VanillaBP with a business id of its own stays as invisible on 8.10 as it is on the
-older lines. The platform refuses a workflow whose business key says something other than the aggregate's id,
-and that refusal starts working here the day this adapter reports the value.
+From cluster 8.9 on an instance can hold two names at once, and this adapter writes the aggregate's id into the
+business id where you ask for it with
+[`aggregate-id-as-business-id`](Configuration#the-aggregates-id-as-the-business-id). That is for reading in
+Operate and nothing else. VanillaBP keeps finding a workflow by the variable, on every line, and it never reads
+the business id back - so a workflow somebody started past VanillaBP with a business id of its own stays as
+invisible as it was. The platform refuses a workflow whose business key says something other than the
+aggregate's id, and that refusal starts working here the day this adapter reports the value.
 
-Closed by a line built against 8.10 or later which reports the business id. 8.10 is in alpha, see the
-[which release line to use](Home#which-release-line-to-use).
+Closed by a line which reports the business id to the platform. Writing it, which is what the key above does,
+is the first half.
 
 ## Conditional events do not exist
 

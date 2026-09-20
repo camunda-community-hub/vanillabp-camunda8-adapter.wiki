@@ -41,7 +41,9 @@ These are the answers to a job the cluster handed out.
 | Report a task as failed, so the cluster counts retries down and raises an incident | `newFailCommand` | Job | the method threw, or its transaction did not commit |
 | Raise a BPMN error | `newThrowErrorCommand` | Job | the method threw a `TaskException` |
 | Keep the job locked while an asynchronous task waits for its `completeTask` | `newUpdateTimeoutCommand` | Job | asynchronous tasks only, see [`async-task-lock-renewal`](Configuration#timeouts-and-worker-settings) |
-| Ask whether the OTHER tasks of the same workflow are still there | `newUpdateTimeoutCommand` | Job | after every job of a workflow which has other tasks open, and never for a record naming a Camunda-managed user task, see [`@TaskEvent CANCELED`](Deviations#taskevent-canceled-arrives-at-the-next-wake-up-of-the-workflow) |
+| Ask whether the ENGINE still holds the workflow whose other tasks are being looked at | `newModifyProcessInstanceCommand`, or `newAssignProcessInstanceBusinessIdCommand` where this adapter writes the business id | Process instance | once per workflow, before any of the questions below, see [`@TaskEvent CANCELED`](Deviations#taskevent-canceled-arrives-at-the-next-wake-up-of-the-workflow) |
+| Ask whether one of the OTHER tasks of the same workflow is still there | `newUpdateTimeoutCommand` | Job | per record of a workflow the engine still holds, and never for a record naming a Camunda-managed user task |
+| Ask whether one of the OTHER user tasks of the same workflow is still there | `newUpdateUserTaskCommand` | User task | only where [`probe-open-user-tasks`](Configuration#asking-about-open-user-tasks) says so, per Camunda-managed user task of a workflow the engine still holds |
 | Activate a job with a lease, and carry its token on the answer | `withLease` on the worker, `withLeaseToken` on the answer | Job | from the 8.10 line on, where `job-lease` says so, and only for the workers which hold a job from the activation to the answer, see [a job somebody else holds](Configuration#a-job-somebody-else-holds) |
 
 ## What your code triggers
@@ -50,7 +52,7 @@ Everything here runs in phase two, dispatched by the transaction outbox after yo
 
 | What VanillaBP does | Client call | Cluster API | When |
 |---|---|---|---|
-| Start a workflow | `newCreateInstanceCommand` | Process instance | `ProcessService#startWorkflow` |
+| Start a workflow, carrying the aggregate's id as the business id where asked for | `newCreateInstanceCommand` | Process instance | `ProcessService#startWorkflow`, see [the aggregate's id as the business id](Configuration#the-aggregates-id-as-the-business-id) |
 | Start a workflow through a message start event | `newPublishMessageCommand` | Message | `startWorkflowByMessage` |
 | Correlate a message with a running workflow | `newPublishMessageCommand` | Message | `correlateMessage` |
 | Send a signal | `newBroadcastSignalCommand` | Signal | `sendSignal` |
@@ -58,11 +60,23 @@ Everything here runs in phase two, dispatched by the transaction outbox after yo
 | Cancel an asynchronous task by a BPMN error | `newThrowErrorCommand` | Job | `cancelTask` |
 | Complete a user task | `newCompleteUserTaskCommand` | User task | `completeUserTask` |
 | Check that a task or user task still exists before the local transaction commits | `newUpdateTimeoutCommand`, `newUpdateUserTaskCommand` | Job, user task | before every complete or cancel, and for the awareness probe of a task |
-| Ask the engine whether it holds a workflow, before the search is asked | `newModifyProcessInstanceCommand`, or `newAssignProcessInstanceBusinessIdCommand` once this adapter writes the business id | Process instance | wherever VanillaBP holds the cluster's own key of the workflow and something waits for the answer |
+| Ask the engine whether it holds a workflow, before the search is asked | `newModifyProcessInstanceCommand`, or `newAssignProcessInstanceBusinessIdCommand` where this adapter writes the business id | Process instance | wherever VanillaBP holds the cluster's own key of the workflow and something waits for the answer |
 | Push a changed workflow aggregate | `newSetVariablesCommand` | Variable | `aggregateChanged` |
 
 The existence checks change nothing in the workflow. The user-task one is an update carrying only the action
 `io.vanillabp:probe`, which does fire task listeners a modeller attached to updating.
+
+The action is the name the framework leaves behind. Whatever the cluster records about an update it carries,
+what an operator reads there is `io.vanillabp:probe` and no changed attribute, so an update which changes
+nothing is at least attributable. How much a user task's audit log keeps of it has not been measured, and it is
+worth a look before you switch
+[`probe-open-user-tasks`](Configuration#asking-about-open-user-tasks) on for a workflow with many user tasks.
+
+The same pair, the action and the empty list of changed attributes, is what VanillaBP reads on the `updating`
+listener job the probe fires, so it can close that job without your application hearing about it. It is also why
+a user task whose `updating` listener belongs to a worker VanillaBP does not run is never probed: that worker
+would see a real update, and a job nobody answers holds the task in state `UPDATING` for fifteen seconds while
+assigning and completing it are refused.
 
 The question put to the engine changes nothing either, and for a sharper reason: the command is one the cluster
 REFUSES. The modification names the element id `vanillabp-existence-probe`, which no model has, so a live instance
