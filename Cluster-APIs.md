@@ -110,8 +110,9 @@ instances, process definitions, jobs, user tasks, element instances and incident
 
 Publishing a message is an engine command and needs no search. What searches is the step before it: VanillaBP first
 asks which BPMS holds the workflow of this aggregate, and on Camunda 8 the only way to answer that is a search for
-the process instance carrying the aggregate's ID as a variable, because Camunda 8 has no business key. The same
-probe runs before completing or canceling a task and before the viewer reads anything.
+the process instance carrying the aggregate's ID as a variable. The business id of 8.9 and later is no way round
+it, because searching by it reads the same index. The same probe runs before completing or canceling a task and
+before the viewer reads anything.
 
 So a setup which unlocked the message endpoint and left the search API locked correlates nothing, and it is the
 first thing to look at where a message never arrives. The adapter does not get that far, though: it asks the

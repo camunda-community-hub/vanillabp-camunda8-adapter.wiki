@@ -424,8 +424,8 @@ is one of the reasons it requires a cluster it can search, see
 [The cluster has to be one the adapter can search](Deviations#the-cluster-has-to-be-one-the-adapter-can-search).
 
 Independent of the annotations, the **workflow aggregate's ID is always written** as a process variable named after
-the aggregate's ID attribute. Camunda 8 has no business key, so that variable is how VanillaBP finds the workflow
-again, and it is always written as a string. Worth knowing when you search for instances yourself: the cluster
+the aggregate's ID attribute. That variable is how VanillaBP finds the workflow again, on every release line and
+whatever the business id below says, and it is always written as a string. Worth knowing when you search for instances yourself: the cluster
 stores variables as JSON and compares against that JSON, so `{"name":"id","value":"\"4711\""}` finds the instance
 and `"4711"` without the quotes finds nothing.
 
