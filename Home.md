@@ -195,9 +195,12 @@ On `2.x.y-8.10-alpha<n>` your application pins `protobuf-java` itself:
 
 The 8.10 client ships protocol code generated against protobuf 4.36.0, and protobuf refuses a runtime older
 than the code linked against it. Spring Boot 4.1 manages 4.35.1 and Quarkus 3.39 manages 4.35.0, and a BOM your
-application imports beats anything the adapter brings, so the adapter cannot do this for you. Without the pin
-the application starts and then dies on its first command to the cluster, with `Detected incompatible Protobuf
-Gencode/Runtime versions`.
+application imports beats anything the adapter brings, so the adapter cannot do this for you.
+
+Without the pin your application does not start. The adapter checks the protobuf runtime while it validates its
+configuration and stops the boot with a message naming the version to pin and where to put it. Before that the
+application started and died on its first command to the cluster, with `Detected incompatible Protobuf
+Gencode/Runtime versions` and no hint at all.
 
 Read the number from the client of the line you use rather than from here: it is the `protobuf-java` version in
 the POM of `io.camunda:camunda-client-java`. The two GA lines need nothing, because both platforms already
