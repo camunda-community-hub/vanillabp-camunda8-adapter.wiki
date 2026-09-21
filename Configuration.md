@@ -12,6 +12,8 @@ the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillab
 1. [The BPMN model for Camunda 8](#the-bpmn-model-for-camunda-8)<br>
    What your model has to carry so this cluster wires it, what the adapter injects for you, and the
    listeners it serves only where you ask for it.
+1. [The user task you were just told about](#the-user-task-you-were-just-told-about)<br>
+   Why you may complete such a task right away, although the cluster has not finished creating it.
 1. [Decision tables](#decision-tables)<br>
    How a business rule task finds the decision your module brought, and what the result looks like to your code.
 1. [What reaches the cluster](#what-reaches-the-cluster)<br>
@@ -343,6 +345,22 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
 - **One task header is read**, `retryBackoff` on the element, which names the backoff of that one task,
   see [a backoff the model brings](#a-backoff-the-model-brings). Every other task header of your model is
   yours and the adapter ignores it.
+
+## The user task you were just told about
+
+VanillaBP hears about a Camunda-managed user task through a `creating` task listener it writes into your model,
+and the cluster holds the task in state `CREATING` until that listener job is answered. Your `@WorkflowTask`
+method runs inside that job. So you hold a valid task key at a moment when the cluster is still creating the
+task, and you may complete it right there. There is nothing to wait for and nothing to catch.
+
+Behind that, the cluster refuses every command against a task in state `CREATING` with HTTP `409`, which reads
+like a task nobody has any more. The adapter reads it as what it is, which is a task the cluster holds. Your
+transaction commits, and the completion is sent once the task has been created, a round trip or two later. Where
+it takes longer than that, the completion waits in the outbox and arrives with its next attempt, so a slow
+cluster costs you time and never the completion.
+
+The same holds for a task your own modelled `updating` listener is holding in state `UPDATING`: it is a task the
+cluster has, and the adapter treats it as one.
 
 ## Decision tables
 
