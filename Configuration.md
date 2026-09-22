@@ -737,6 +737,41 @@ which is the one case where fetching more is exactly right. And the rule decides
 how much one fetch brings - that is `max-jobs-active`, and what it does and does not bound is under
 [timeouts and worker settings](#timeouts-and-worker-settings).
 
+### A handler which never returns
+
+A slot is free again when your method returns. A method which never returns, usually because a remote call it
+makes has no time limit of its own, keeps its slot for as long as the application runs.
+
+The worker itself stays healthy. It keeps asking for work while another slot is free, so other jobs of that job
+type are served on. What is lost is the slot, and `worker-threads` is one lower from that moment on. Lose all of
+them and the adapter stops asking for work on every worker of that adapter id, which is the rule above doing what
+it says.
+
+The case itself does not end. Its job keeps the lock it was handed out with, and the renewal which keeps a
+long-running task locked runs only after your method returns, so here it never runs. When `job-timeout` passes,
+the cluster hands the same job out again and your method runs a second time while the first run is still in it.
+Where the activation carries a lease, which is the 8.10 line with `job-lease: use`, there is no race left: the
+cluster takes the answer only from whoever holds the newest token, so the second run wins, and a late answer from
+the first run is recognised as the superseded one and dropped with a line saying the work was done twice. The GA
+lines have no token, so whichever run answers first is the one kept, and with a handler which never returns that
+is the second run as well. What the first run hears when it finally answers is a job which is gone. Both are
+under [a job somebody else holds](#a-job-somebody-else-holds).
+
+Nothing in the log says any of this, and the health check stays green. The gauges say it.
+`vanillabp.camunda8.execution.slots.in.use` sits at a number which never comes down, while
+`vanillabp.camunda8.jobs.waiting` stays at zero. That pair is slots nobody gives back, and it reads differently
+from a busy application, where jobs wait in front of the slots.
+
+On the preview line one more thing happens, and it is not this adapter's doing. Up to `8.10.0-alpha5` the Camunda
+client plans its next poll only when no job of that worker is still in a handler, so from the first poll which
+brings nothing back that worker stops asking at all, even with free slots. It hits the one worker, which here is
+one job type. Camunda fixed it in `8.8.37` and `8.9.18`, which is what the two GA lines here are built against,
+and has not carried the fix into 8.10 up to `8.10.0-alpha5`. It is reported to Camunda as SUPPORT-34723. With
+`stream-enabled: true` the worker keeps its jobs coming, because a streamed job is not counted there.
+
+The time limit belongs in your handler. Give the remote call it makes one of its own, where the call and the cost
+of giving up on it are both known.
+
 ### Virtual threads
 
 `worker-threads: virtual` runs each handler on a virtual thread instead of on a pool of platform threads. Nothing
