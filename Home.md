@@ -161,11 +161,13 @@ rather than assuming VanillaBP behaves the same everywhere.
 The adapter is published once per Camunda 8 minor, and the minor is part of the version. Take the line whose
 client pin is at or below your cluster's minor [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#11-the-client-an-artifact-was-built-against-is-the-minimum-cluster-version):
 
+<!-- line-table: written by bin/wiki-line-table.sh from pom.xml -->
 | Your cluster | Version to use | Client it is built against | Cluster the tests ran against |
 |---|---|---|---|
 | 8.8.x | `2.x.y-8.8` | `8.8.39` | `camunda/camunda:8.8.39` |
 | 8.9.x and above | `2.x.y-8.9` | `8.9.21` | `camunda/camunda:8.9.21` |
 | 8.10 alpha | `2.x.y-8.10-alpha<n>` | `8.10.0-alpha5` | `camunda/camunda:8.10.0-alpha5` |
+<!-- /line-table -->
 
 The reason for the suffix is that Camunda promises a client against clusters of its own version and newer, and
 nothing about the other direction. The client a build was compiled against is therefore the lowest cluster
