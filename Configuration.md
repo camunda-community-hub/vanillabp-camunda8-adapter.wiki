@@ -1055,10 +1055,10 @@ You want it where a user task of yours can disappear past VanillaBP: a task list
 second application on the same cluster. You do not want it for the everyday case, because VanillaBP writes a
 `canceling` listener next to every user task it manages and the cluster reports `CANCELED` straight from there.
 
-What the question costs is one round trip per open user task of a workflow which is still running, five to
-twenty milliseconds each, and one side effect. The command is an update which changes nothing, and the cluster
-fires a modelled `updating` task listener on it anyway. Where your application serves that listener, VanillaBP
-recognises the job it caused and closes it without calling your method, so you pay one job and nothing else.
+What the question costs is one round trip per open user task of a workflow which is still running, and one side
+effect. The command is an update which changes nothing, and the cluster fires a modelled `updating` task listener
+on it anyway. Where your application serves that listener, VanillaBP recognises the job it caused and closes it
+without calling your method, so you pay one job and nothing else.
 Where the listener belongs to somebody else - a connector, a worker you do not run - VanillaBP sends no probe for
 that element at all: to such a worker the probe is a real update, and a job nobody answers leaves the task in
 state `UPDATING` for fifteen seconds while assigning and completing it are refused.
@@ -1068,6 +1068,27 @@ fired has been answered, and where your application serves that listener the ans
 [slots](#how-many-handlers-run-at-once). The probe holds the slot it runs on while a second slot serves the job,
 so an application with `worker-threads: 1` and a served `updating` listener waits out the cluster's fifteen
 seconds and learns nothing. No task is harmed by that, the wake-up is just slow.
+
+One sender, and it is not your application. VanillaBP sends these updates. Your code does not talk to the cluster
+at all, and that is the point of the library: an application which reaches for the Camunda client no longer runs
+on another BPMS, and a move which is a Maven profile here turns back into a rebuild. A task list of your own reads
+and completes through the `ProcessService` for the same reason. The numbers below say what going past that costs.
+They are not an invitation.
+
+A probe holds the task while it runs. The task stands in state `UPDATING` from the update until its listener job
+is through, and the cluster refuses EVERY command against a task in that state with HTTP 409 `INVALID_STATE`.
+Assigning it and completing it are refused just as another update is, whoever sends them.
+
+How long that lasts was measured on 2026-09-22 against a cluster of version 8.9.19, over twenty probes of a task
+whose `updating` listener this application serves: 60 to 145 milliseconds per probe. The window opens again with
+every probe, and the probes lie closest together in the first second of a workflow, because the check runs after
+every listener job and after every job your application is handed. An element whose `updating` listener nobody
+answers is the worse case, fifteen seconds, and it is why VanillaBP never probes one.
+
+A 409 about a user task which exists is not a failure. It says the cluster is busy with that task, and the answer
+is to send the command again. Every sender in the adapter reads it that way: this check counts the task as still
+there, and `completeUserTask` lets your transaction commit and repeats afterwards until the task is free. Code
+which sends its own commands gets the refusal raw and has to repeat on its own.
 
 The workflow itself is asked about first, once, whatever this key says. That question is a command the engine
 refuses, it costs one to two milliseconds, and where the engine no longer holds the instance it answers for every

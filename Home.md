@@ -240,3 +240,10 @@ while a slot is free, so a job is not fetched into a queue where it would spend 
 How many slots there are, what a blocked one costs, and where the rule reaches its limits is on the
 [configuration page](Configuration#how-many-handlers-run-at-once); why it is built this way is
 [decision 18](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free).
+
+The bean is the adapter's, although your application can inject it. Use it to look at the cluster if you have to,
+and not to send commands. Every command a class of yours sends through it ties the application to the Camunda API,
+and the move to another BPMS, which is a Maven profile in VanillaBP, becomes a rebuild. A task list is where this
+comes up first, because completing a user task straight on the cluster looks like the short way. It is also where
+it hurts first: while VanillaBP asks whether a user task is still open, the cluster refuses every command against
+that task, see [asking about open user tasks](Configuration#asking-about-open-user-tasks).
