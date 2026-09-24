@@ -236,6 +236,14 @@ notification of a user task can be late the same way, since both travel as liste
 shortens the delay and costs something in return: it is the lock a handler runs under, so below what a handler
 needs it buys a second delivery of work which is still running.
 
+The first of the two shapes only works for a job which has a retry to be handed back, which is why VanillaBP
+models the lifecycle listeners of a user task with one. Version 1 modelled them with none, and such a job dies of
+the lost delivery instead: the cluster writes an incident saying `Failed to send activated jobs to client` and the
+user task stands in `CREATING`, where no command reaches it any more. The one retry is not a second attempt for a
+notification your handler failed. That one is still reported with no retries left, so the first failure raises the
+incident. What it costs you once is a new process version per model with a Camunda-managed user task, see
+[what the upgrade asks of you](https://github.com/vanillabp/camunda8-adapter/blob/main/UPGRADE.md#your-user-task-models-get-one-new-process-version).
+
 A notification staying away far LONGER than the job timeout has been seen once and is not explained by either
 shape. If you meet it, the question to answer is what the cluster says about the job at that moment: one it still
 reports as `CREATED` was waiting to be fetched and nobody fetched it, while one which is gone reached somebody.

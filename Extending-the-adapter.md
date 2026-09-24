@@ -14,7 +14,7 @@ page is only the Camunda 8 part, which cannot live anywhere else.
 1. [Opening a worker](#opening-a-worker)<br>
    How a worker of yours gets the counters an operator reads.
 1. [Serving a listener job](#serving-a-listener-job)<br>
-   The protocol, and what a listener with `retries="0"` may expect during a shutdown.
+   The protocol, and what a listener whose failure leaves no retries may expect during a shutdown.
 1. [Going down with the adapter](#going-down-with-the-adapter)<br>
    Registering your own shutdown, so the client is not closed under your workers.
 1. [Asking the cluster](#asking-the-cluster)<br>
@@ -83,7 +83,7 @@ The `drain` is `clientFactory.drainOf(workflowModuleId)` - the adapter's own, no
 does: it registers the job so the shutdown waits for your handler, it repeats a command the cluster rejected for
 backpressure, and it leaves a job cut off by a shutdown to its lock.
 
-That last part is what a listener modelled with `retries="0"` depends on. With no attempt left, failing the job IS
+That last part is what a listener whose failure leaves no retries depends on. With no attempt left, failing the job IS
 the incident, which is the right answer to a defect and the wrong answer to a restart: nobody abandoned that work,
 the application was asked to stop. A job left to its lock is handed out again when the lock expires, with its
 retries untouched. A listener which answers the cluster itself buys an incident on every rolling restart which
