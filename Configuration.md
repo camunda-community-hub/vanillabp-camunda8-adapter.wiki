@@ -1127,6 +1127,16 @@ You want it where a user task of yours can disappear past VanillaBP: a task list
 second application on the same cluster. You do not want it for the everyday case, because VanillaBP writes a
 `canceling` listener next to every user task it manages and the cluster reports `CANCELED` straight from there.
 
+**A cancellation answered with `404` has not necessarily ended the instance.** The first cancellation of a process
+instance answers `204` and every further one `404`, which reads like "this instance is gone". It is not, as long
+as the instance carries a user task VanillaBP manages: such an instance terminates only once the `canceling`
+listener job of that task is answered, and nobody answers that job while no application of yours is running.
+Measured on 2026-09-25 against `8.10.0-alpha5` and `8.9.21`: with the job left unanswered the instance was still
+alive 130 seconds later, and it ended 0.52 seconds after a worker took the job. So a script which cancels
+instances and reads the `404` as "done" cleans up too early, and the instances it thinks are gone can still hand a
+job to the next application which asks. Wait until the instance leaves the search instead, and keep an application
+running which answers the listener job.
+
 What the question costs is one round trip per open user task of a workflow which is still running, and one side
 effect. The command is an update which changes nothing, and the cluster fires a modelled `updating` task listener
 on it anyway. Where your application serves that listener, VanillaBP recognises the job it caused and closes it
