@@ -775,10 +775,28 @@ lines have no token, so whichever run answers first is the one kept, and with a 
 is the second run as well. What the first run hears when it finally answers is a job which is gone. Both are
 under [a job somebody else holds](#a-job-somebody-else-holds).
 
-Nothing in the log says any of this, and the health check stays green. The gauges say it.
-`vanillabp.camunda8.execution.slots.in.use` sits at a number which never comes down, while
+The health check stays green through all of it, because the cluster is fine and so is the connection to it. What
+says it is the log and the gauges.
+
+`vanillabp.camunda8.execution.oldest.seconds` is how long the oldest handler of this adapter id has been running.
+It rises and never comes down while a handler is stuck. `vanillabp.camunda8.execution.overdue` counts the handlers
+which ran longer than the `job-timeout` of their own task, so each of them has lost the lock of the job it works
+on. `vanillabp.camunda8.execution.slots.in.use` sits at the configured number meanwhile, while
 `vanillabp.camunda8.jobs.waiting` stays at zero. That pair is slots nobody gives back, and it reads differently
 from a busy application, where jobs wait in front of the slots.
+
+**What to alert on.** Alert when `vanillabp.camunda8.execution.slots.in.use` equals
+`vanillabp.camunda8.execution.slots.configured` and `vanillabp.camunda8.execution.overdue` is above zero at the
+same time. That pair is the moment no worker of this adapter id asks the cluster for work any more. One overdue
+handler beside a free slot is an application doing slow work and is not worth waking anybody for. Alerting on
+`vanillabp.camunda8.execution.oldest.seconds` alone tells you the same thing later, because a handler which is
+never coming back only ages.
+
+The adapter watches the same pair itself and writes one WARN when it starts, naming every slot, what holds it, how
+long it has been holding it, and the first twenty stack frames of the thread it runs on. Those frames are the
+difference between knowing that something hangs and knowing what hangs, so the line usually names the call which
+has no time limit. It is written once and not repeated while the state lasts, and one INFO says when a slot came
+free again.
 
 On the preview line one more thing happens, and it is not this adapter's doing. Up to `8.10.0-alpha5` the Camunda
 client plans its next poll only when no job of that worker is still in a handler, so from the first poll which
@@ -1461,7 +1479,7 @@ One case is not covered. Over gRPC (`prefer-rest-over-grpc: false`) a model with
 the full row of attempts, because the answer that cluster gives could not be measured. The process which is not
 deployed is recognised on both transports.
 
-### Two meters this adapter adds
+### The meters this adapter adds
 
 They appear where your application brings Micrometer, next to the platform's own, and nothing configures them.
 
@@ -1472,22 +1490,25 @@ They appear where your application brings Micrometer, next to the platform's own
 | `vanillabp.camunda8.execution.slots.configured` | gauge | `adapter` | how many handlers this adapter may run at once (`worker-threads`) |
 | `vanillabp.camunda8.execution.slots.in.use` | gauge | `adapter` | how many of them are running right now |
 | `vanillabp.camunda8.jobs.waiting` | gauge | `adapter` | how many activated jobs wait for a free slot |
+| `vanillabp.camunda8.execution.oldest.seconds` | gauge | `adapter` | how long the oldest running handler has been running |
+| `vanillabp.camunda8.execution.overdue` | gauge | `adapter` | how many handlers ran longer than the `job-timeout` of their task and lost the lock of their job |
 
 The counters come from the client's own metrics hook, so they count what the client did before VanillaBP saw
 anything. The gap between activated and handled is the queue in front of your execution slots. The `job.type` tag is what the
 worker subscribes to, so it is the SCOPED job type wherever
 [name-clash avoidance](#keeping-workflow-modules-apart) prefixes it.
 
-The three gauges are the picture worth having open during a load test. Slots in use sitting at the configured
+The five gauges are the picture worth having open during a load test. Slots in use sitting at the configured
 number while jobs wait means the application is the bottleneck, and raising `worker-threads` is the answer.
 Slots idle while the delivery counter of the platform stays flat means the cluster has nothing for you, or the
-workers are not subscribed to what it has.
+workers are not subscribed to what it has. Slots in use at the configured number next to an overdue handler is
+neither, it is [a handler which never returns](#a-handler-which-never-returns), and it is the pair to alert on.
 
-All three are there in both execution models, the adapter owning the executor in each of them. An adapter you
+All five are there in both execution models, the adapter owning the executor in each of them. An adapter you
 left unconfigured has no client and therefore no executor; there only
-`vanillabp.camunda8.execution.slots.configured` is published and the other two are absent rather than guessed.
+`vanillabp.camunda8.execution.slots.configured` is published and the other four are absent rather than guessed.
 
-None of these five costs anything to read. The counters are incremented by the client as it works, and the gauges
+None of these seven costs anything to read. The counters are incremented by the client as it works, and the gauges
 read what this adapter holds in memory, so what you collect is the value at that instant however often you
 collect it. That matters because VanillaBP promises it generally: a metric whose value would cost a query is held
 for `vanillabp.metrics.gauge-cache` instead of being measured on every collection, which is described under
