@@ -666,6 +666,18 @@ A finding under the mode `none` is the one to read twice. Nothing is prefixed an
 second application on the same cluster really does share the name. The ways out are the two modes above or a name
 nobody else uses.
 
+**What a shared job type costs when a job reaches the wrong application.** A worker subscribes to a job type
+cluster-wide, so where two applications share one, the cluster hands each job to whichever of them asks first. The
+application which gets it reads the workflow aggregate id out of the job and looks it up in its own database. It
+finds nothing, and the delivery fails with `No workflow aggregate of class ... was found`, which reads as if
+somebody had deleted an aggregate. Nothing in that message says the job belongs to another application. The job is
+then failed rather than handed back, and for a user-task listener job it is failed with no retries left by design,
+so the cluster raises an incident at once and the user task stands in `CREATING` or `CANCELING` until an operator
+resolves it. The application which owns the workflow never sees the job.
+
+So a shared job type is not a slow path, it is an outage of one task per delivery. Keep the applications apart by
+their scope, which is what the two modes above are for.
+
 Two lines of the same shape are about your own application rather than about somebody else's. Where two of your
 workflow modules declare the same message name, signal name, error code, escalation code, job type or decision id,
 both sides are named, because under `none` and under one adapter-wide `tenant-id` the cluster sees one name where
@@ -798,12 +810,15 @@ difference between knowing that something hangs and knowing what hangs, so the l
 has no time limit. It is written once and not repeated while the state lasts, and one INFO says when a slot came
 free again.
 
-On the preview line one more thing happens, and it is not this adapter's doing. Up to `8.10.0-alpha5` the Camunda
-client plans its next poll only when no job of that worker is still in a handler, so from the first poll which
-brings nothing back that worker stops asking at all, even with free slots. It hits the one worker, which here is
-one job type. Camunda fixed it in `8.8.37` and `8.9.18`, which is what the two GA lines here are built against,
-and has not carried the fix into 8.10 up to `8.10.0-alpha5`. It is reported to Camunda as SUPPORT-34723. With
-`stream-enabled: true` the worker keeps its jobs coming, because a streamed job is not counted there.
+One more thing used to happen on the preview line, and it was not this adapter's doing. Up to `8.10.0-alpha5` the
+Camunda client planned its next poll only when no job of that worker was still in a handler, so from the first
+poll which brought nothing back that worker stopped asking at all, even with free slots. It hit the one worker,
+which here is one job type. Camunda fixed it in `8.8.37` and `8.9.18`, which is what the two GA lines are built
+against, and carried the fix into `8.10.0-rc1`, which is what the preview line pins now. It was reported to
+Camunda as SUPPORT-34723. Measured against `camunda/camunda:8.10.0-rc1` on 2026-09-25: with four slots and one
+handler blocked, the worker kept asking and was handed the same job again as soon as its lock ran out, four times
+over. Where you still run an older 8.10 pre-release, `stream-enabled: true` keeps the jobs coming, because a
+streamed job is not counted there.
 
 The time limit belongs in your handler. Give the remote call it makes one of its own, where the call and the cost
 of giving up on it are both known.

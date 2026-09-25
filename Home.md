@@ -166,7 +166,7 @@ client pin is at or below your cluster's minor [(why)](https://github.com/vanill
 |---|---|---|---|
 | 8.8.x | `2.x.y-8.8` | `8.8.39` | `camunda/camunda:8.8.39` |
 | 8.9.x and above | `2.x.y-8.9` | `8.9.21` | `camunda/camunda:8.9.21` |
-| 8.10 alpha | `2.x.y-8.10-alpha<n>` | `8.10.0-alpha5` | `camunda/camunda:8.10.0-alpha5` |
+| 8.10 rc | `2.x.y-8.10-rc<n>` | `8.10.0-rc1` | `camunda/camunda:8.10.0-rc1` |
 <!-- /line-table -->
 
 The reason for the suffix is that Camunda promises a client against clusters of its own version and newer, and
@@ -185,17 +185,17 @@ built against, so the log tells you which cluster minimum is in effect.
 
 ### The one dependency the preview line asks of you
 
-On `2.x.y-8.10-alpha<n>` your application pins `protobuf-java` itself:
+On `2.x.y-8.10-rc<n>` your application pins `protobuf-java` itself:
 
 ```xml
 <dependency>
   <groupId>com.google.protobuf</groupId>
   <artifactId>protobuf-java</artifactId>
-  <version>4.36.0</version>
+  <version>4.36.2</version>
 </dependency>
 ```
 
-The 8.10 client ships protocol code generated against protobuf 4.36.0, and protobuf refuses a runtime older
+The 8.10 client ships protocol code generated against protobuf 4.36.2, and protobuf refuses a runtime older
 than the code linked against it. Spring Boot 4.1 manages 4.35.1 and Quarkus 3.39 manages 4.35.0, and a BOM your
 application imports beats anything the adapter brings, so the adapter cannot do this for you.
 
@@ -221,7 +221,7 @@ which it never changes on its own.
 ```
 
 A GA line lives until the next minor goes GA, so two GA lines exist at a time plus the preview against the
-alpha. When 8.10 goes GA, 8.9 becomes the previous GA and 8.8 ends, although Camunda supports 8.8 until April
+pre-release of the next minor. When 8.10 goes GA, 8.9 becomes the previous GA and 8.8 ends, although Camunda supports 8.8 until April
 2027. That is our policy rather than a technical limit.
 
 Snapshots carry no suffix yet: until the first release they are `2.0.0-SNAPSHOT` of the current GA line.
