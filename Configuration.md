@@ -986,9 +986,10 @@ than failing it:
 - a **user-task listener** job gates the transition of a user task. Until it is completed the task is not created
   respectively not cancelled, and after the lock expires your `@TaskEvent` handler is called a second time for the
   same task.
-- a **start-event listener** job gates everything behind the start event. The workflow aggregate is built when the
-  job is delivered, and a redelivery finds the aggregate again instead of building a second one, because its id is
-  the process instance key.
+- a **start-event listener** job gates everything behind the start event. Your `@WorkflowStartedByBpms` method
+  builds the workflow aggregate when the job is delivered. Whether a redelivery finds that aggregate again instead
+  of building a second one is decided by the id your method chose: a timer brings its time in the
+  `BpmsStartTrigger`, and taking it is what makes the repetition harmless.
 - a **workflow-end listener** job is what lets the finished instance disappear. After the lock expires the
   `@WorkflowEnded` method is called again for the same workflow.
 
