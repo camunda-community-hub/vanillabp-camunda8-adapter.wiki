@@ -69,6 +69,12 @@ Failed with code 400: 'Bad Request'. Details: 'class ProblemDetail {
 A `BigInteger` a `long` can hold travels exactly, 2^53+1 included, so this is a limit for a value which is genuinely
 huge and not a rounding error waiting to happen.
 
+### What this adapter tells the startup check
+
+Since VanillaBP 2 the platform looks at the TYPE of every value which travels, while your application starts, and refuses a value whose type may not arrive as what it was unless you declared it. The rule and the property are on [Which types may travel](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#which-types-may-travel).
+
+The platform asks this adapter what Camunda 8 does with a type. A text, a boolean, an enum and the numbers a JSON value carries survive. A `BigDecimal` and a `BigInteger` are reported as changed in both directions, because the broker holds a number and not the way it was written: `120.50` comes back as `120.5`. Everything else is answered with "cannot say", which costs a warning and never a failed start. That matters here more than anywhere else: what a cluster really does with a value shows in a round trip through a running cluster, and an application whose cluster is unreachable while it boots still has to boot.
+
 ## What your application can say about it
 
 Nothing, on purpose, and it is worth knowing why before you go looking for the property.
