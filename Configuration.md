@@ -817,7 +817,9 @@ which here is one job type. Camunda fixed it in `8.8.37` and `8.9.18`, which is 
 against, and carried the fix into `8.10.0-rc1`, which is what the preview line pins now. It was reported to
 Camunda as SUPPORT-34723. Measured against `camunda/camunda:8.10.0-rc1` on 2026-09-25: with four slots and one
 handler blocked, the worker kept asking and was handed the same job again as soon as its lock ran out, four times
-over. Where you still run an older 8.10 pre-release, `stream-enabled: true` keeps the jobs coming, because a
+over. So a handler which never returns does not only cost its own slot on this line, it is handed the same job
+once per slot until it holds them all. And once it holds them all, the client can no longer complete a request of
+your application either, because it answers its own requests on the executor those slots belong to. Where you still run an older 8.10 pre-release, `stream-enabled: true` keeps the jobs coming, because a
 streamed job is not counted there.
 
 The time limit belongs in your handler. Give the remote call it makes one of its own, where the call and the cost
