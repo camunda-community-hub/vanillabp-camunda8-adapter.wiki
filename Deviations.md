@@ -14,6 +14,7 @@ like in VanillaBP.
 1. [A cancelled workflow reports no end before line 8.10](#a-cancelled-workflow-reports-no-end-before-line-810)
 1. [A business key is never read back](#a-business-key-is-never-read-back)
 1. [Conditional events do not exist](#conditional-events-do-not-exist)
+1. [An error nobody catches stops at an incident](#an-error-nobody-catches-stops-at-an-incident)
 1. [An escalation nobody catches leaves no trace](#an-escalation-nobody-catches-leaves-no-trace)
 1. [Multi-instance has no loop cardinality](#multi-instance-has-no-loop-cardinality)
 1. [A timer's time zone is the cluster's answer](#a-timers-time-zone-is-the-clusters-answer)
@@ -166,6 +167,25 @@ Camunda 8 has no conditional start, catch or boundary events, and a model carryi
 Pushing a changed aggregate is still useful, since the cluster evaluates a gateway behind the current element
 against the values it was given. Nothing announced.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#conditional-events)
+
+## An error nobody catches stops at an incident
+
+BPMN leaves this case open on purpose: what happens when no activity in the hierarchy catches a thrown error
+is the engine's to decide. This adapter throws the error at the job and never learns what became of it. It
+reads the response only to find out whether the command itself failed, so nothing in your application, in a
+log line of VanillaBP or in a `@WorkflowEnded` method says that an error went uncaught.
+
+Camunda's own documentation says what the cluster does: an error which matches no catch event raises an
+incident named after an unhandled error event, and where the error came from an error end event nobody can
+resolve that incident, because the model rather than the data is wrong. An incident is the friendlier of the
+two answers a BPMS can give here, since it holds the instance at a place an operator can look at. Camunda 7
+gives the other one and ends the workflow quietly, measured and written down
+[there](https://github.com/camunda-community-hub/vanillabp-camunda7-adapter/wiki/Deviations#an-error-nobody-catches-ends-the-workflow-as-completed).
+So this is a case where the same model behaves differently after a migration, and the operations side notices
+before the application does.
+
+Giving every code you throw a boundary event is what makes the question go away, see
+[where that error goes](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#where-that-error-goes).
 
 ## An escalation nobody catches leaves no trace
 
