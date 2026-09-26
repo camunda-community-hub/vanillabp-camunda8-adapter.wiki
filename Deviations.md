@@ -15,6 +15,7 @@ like in VanillaBP.
 1. [A business key is never read back](#a-business-key-is-never-read-back)
 1. [Conditional events do not exist](#conditional-events-do-not-exist)
 1. [Multi-instance has no loop cardinality](#multi-instance-has-no-loop-cardinality)
+1. [A timer's time zone is the cluster's answer](#a-timers-time-zone-is-the-clusters-answer)
 1. [A client certificate cannot be sent to the cluster](#a-client-certificate-cannot-be-sent-to-the-cluster)
 1. [Message deduplication lasts as long as the message TTL](#message-deduplication-lasts-as-long-as-the-message-ttl)
 1. [A delivery can be late when its activation is lost on the way](#a-delivery-can-be-late-when-its-activation-is-lost-on-the-way)
@@ -183,6 +184,26 @@ the index and the total answer as usual. That needs the "Input element" field of
 name, and there is nothing to hand over. Where a `@WorkflowTask` method asks for the item of such an element, the
 deployment ends the boot and names the task, the element and the field. Nothing announced.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#multi-instance)
+
+## A timer's time zone is the cluster's answer
+
+A workflow module is meant to behave the same on every BPMS, and a timer is one place where it does not. This
+adapter sets no time zone and no clock on the cluster, and it never reads a timer's date, duration or cycle. The
+model rewriting it does at deployment stays away from timers as well: it prefixes message names, signal names,
+error codes and escalation codes, the job type and the external form reference of a user task, and it adds the
+execution listeners VanillaBP needs on the process and on start events. A `timerEventDefinition` is deployed
+exactly as you modelled it.
+
+So a timer value which names no zone means whatever the cluster reads it as, and Camunda's own timer
+documentation is where that is written rather than here. What VanillaBP can say is that the answer is not the
+same everywhere: on Camunda 7 the engine runs in your JVM and reads such a value in the JVM's zone, measured and
+written down
+[there](https://github.com/camunda-community-hub/vanillabp-camunda7-adapter/wiki/Deviations#a-timer-without-a-zone-counts-in-the-jvms-zone).
+A model moved between the two can therefore fire at another moment without a line of it changing.
+
+A value carrying its own zone or offset is read the same way everywhere, and a point in time your application
+worked out and shared as an `Instant` is too, see
+[which time zone a timer counts in](https://github.com/vanillabp/adapter-platform-integration/wiki/Timers#which-time-zone-a-timer-counts-in).
 
 ## A client certificate cannot be sent to the cluster
 
