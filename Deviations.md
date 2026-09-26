@@ -14,6 +14,7 @@ like in VanillaBP.
 1. [A cancelled workflow reports no end before line 8.10](#a-cancelled-workflow-reports-no-end-before-line-810)
 1. [A business key is never read back](#a-business-key-is-never-read-back)
 1. [Conditional events do not exist](#conditional-events-do-not-exist)
+1. [An escalation nobody catches leaves no trace](#an-escalation-nobody-catches-leaves-no-trace)
 1. [Multi-instance has no loop cardinality](#multi-instance-has-no-loop-cardinality)
 1. [A timer's time zone is the cluster's answer](#a-timers-time-zone-is-the-clusters-answer)
 1. [A client certificate cannot be sent to the cluster](#a-client-certificate-cannot-be-sent-to-the-cluster)
@@ -165,6 +166,34 @@ Camunda 8 has no conditional start, catch or boundary events, and a model carryi
 Pushing a changed aggregate is still useful, since the cluster evaluates a gateway behind the current element
 against the values it was given. Nothing announced.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#conditional-events)
+
+## An escalation nobody catches leaves no trace
+
+An escalation is the non-critical sibling of a BPMN error: the activity carries on and somebody is told. Camunda
+8 runs the construct, and Camunda's own documentation says what happens when a thrown escalation finds no
+matching catch event. No incident is raised and the process simply carries on, so nothing is left behind for
+anybody to look at. Unlike an unhandled error, which this cluster does leave an incident for, a wrong escalation
+code is a modelling mistake which never announces itself. Camunda 7 is quiet about the same case, measured and
+written down
+[there](https://github.com/camunda-community-hub/vanillabp-camunda7-adapter/wiki/Deviations#an-escalation-nobody-catches-is-simply-dropped),
+so this is one thing a model does not gain by moving.
+
+VanillaBP cannot make up for it, and it is worth knowing how little it sees here. An escalation code is
+prefixed at deployment the way a message name or a signal name is, and the start reports the codes a workflow
+module declares so two modules do not take each other's escalations. Nothing checks that a thrown code is
+caught anywhere, and there is no way into an escalation from application code: the cluster's client carries a
+throw-error command and no escalation command at all, on the 8.9 lines and on 8.10 alike. See
+[an escalation your code cannot raise](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#an-escalation-your-code-cannot-raise).
+
+An interrupting escalation boundary event takes its activity away like any other interrupting boundary event.
+An open asynchronous task which goes with it is reported as `@TaskEvent CANCELED` at the next wake-up of the
+workflow rather than at the moment it goes, for the reason in
+[the entry above](#taskevent-canceled-arrives-at-the-next-wake-up-of-the-workflow): this adapter puts no
+listener of its own on a service task and works the cancellation out instead. A Camunda-managed user task is
+the other case, where the `canceling` task listener VanillaBP writes next to it is what reports the
+cancellation, so there the cluster decides what an interrupting escalation does. Camunda documents that an
+interrupting escalation event skips end listeners, which is the detail to check against your release line
+before a model depends on the notification.
 
 ## Multi-instance has no loop cardinality
 
