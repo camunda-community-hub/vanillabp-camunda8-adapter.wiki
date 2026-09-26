@@ -1022,9 +1022,11 @@ than failing it:
   respectively not cancelled, and after the lock expires your `@TaskEvent` handler is called a second time for the
   same task.
 - a **start-event listener** job gates everything behind the start event. Your `@WorkflowStartedByBpms` method
-  builds the workflow aggregate when the job is delivered. Whether a redelivery finds that aggregate again instead
-  of building a second one is decided by the id your method chose: a timer brings its time in the
-  `BpmsStartTrigger`, and taking it is what makes the repetition harmless.
+  builds the workflow aggregate when the job is delivered, and the id it gave that aggregate is written into the
+  instance once the job is completed. A job whose lock expired before that calls your method a second time, and
+  the id your method chooses decides what happens then: the same id finds the aggregate which is already there
+  and nothing is saved twice, a fresh id builds a second workflow aggregate. Derive the id from a value the start
+  brings with it where a second one would be wrong.
 - a **workflow-end listener** job is what lets the finished instance disappear. After the lock expires the
   `@WorkflowEnded` method is called again for the same workflow.
 
