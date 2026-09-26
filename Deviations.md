@@ -158,8 +158,16 @@ business id where you ask for it with
 [`aggregate-id-as-business-id`](Configuration#the-aggregates-id-as-the-business-id). That is for reading in
 Operate and nothing else. VanillaBP keeps finding a workflow by the variable, on every line, and it never reads
 the business id back - so a workflow somebody started past VanillaBP with a business id of its own stays as
-invisible as it was. The platform refuses a workflow whose business key says something other than the
-aggregate's id, and that refusal starts working here the day this adapter reports the value.
+invisible as it was.
+
+The platform looks at a business key in two places, and neither of them sees anything here. A start the cluster
+reports is read from the name the BPMS holds, and the business key is the first place VanillaBP looks for that
+name. A name no workflow aggregate of yours carries ends such a start, which
+[Starting workflows](https://github.com/vanillabp/adapter-platform-integration/wiki/Starting-workflows#how-vanillabp-tells-the-two-apart)
+of the platform wiki describes. The second place is a task delivery. One which carries a business key next to
+the aggregate's id is refused where the two say different things. This adapter reports no business id in either
+place, so a start is read from the variable and a delivery names the workflow once. Both places begin to count
+the day this adapter reports the value.
 
 Closed by a line which reports the business id to the platform. Writing it, which is what the key above does,
 is the first half.
