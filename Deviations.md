@@ -25,6 +25,8 @@ like in VanillaBP.
 1. [An element another runtime serves is not checked](#an-element-another-runtime-serves-is-not-checked)
 1. [The job worker flavour of an ad-hoc subprocess is not served](#the-job-worker-flavour-of-an-ad-hoc-subprocess-is-not-served)
 1. [A native image decodes gzip and deflate only](#a-native-image-decodes-gzip-and-deflate-only)
+1. [Compensation handlers run in no fixed order](#compensation-handlers-run-in-no-fixed-order)
+1. [A standard loop is ignored rather than refused](#a-standard-loop-is-ignored-rather-than-refused)
 
 ## The cluster has to be one the adapter can search
 
@@ -385,3 +387,39 @@ method names. Adding `zstd-jni` or `brotli4j` to the application does not bring 
 API gzip-compressed, and the client asks the cluster for what it can decode, so this shows up as a slightly larger
 response body and nothing else. On the JVM nothing changes.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#native-images)
+
+## Compensation handlers run in no fixed order
+
+BPMN asks for the reverse order here. Default compensation undoes the activities in the opposite order of
+the one they ran in, and the specification spells that out down to the single sequence flow. This cluster
+does not do it, and it was measured: a process with two completed activities, one compensation handler
+each and one compensation throw event hands out both handler jobs at the same time, in the order the
+activities ran. So the handlers may run at once, and where the undoing only works in one order, the model
+has to draw that order.
+
+Two handlers at once are also [two writers on one workflow aggregate](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#two-writers-on-one-aggregate),
+and the deployment does not warn about it. What the adapter reports as an element which can put a second
+token into a workflow is a non-interrupting boundary event, a parallel or inclusive gateway, a parallel
+multi-instance activity, a non-interrupting event subprocess and an ad-hoc subprocess. Compensation is not
+in that list, so an aggregate without a version attribute is not asked about here.
+
+Three more things were measured on the same cluster and are worth knowing before you model a long
+undoing. A compensation handler is an ordinary job, so it is delivered the way every task is and a repeat
+is answered from VanillaBP's delivery record rather than run again. A compensation throw event in a
+calling process does not reach the handlers inside a called process, so undoing across a call activity is
+something the caller has to model itself. And a multi-instance activity gets ONE handler for the whole
+activity rather than one per iteration, which is what the specification says too: three sequential
+iterations produced one handler job. Nothing announced.
+
+## A standard loop is ignored rather than refused
+
+Camunda 8 has no standard loop. An activity carrying `standardLoopCharacteristics`, the marker a modeller
+draws to repeat one activity while a condition holds, deploys without a word and then runs exactly once.
+There is no error, no incident and no log line, measured on 8.8.39, 8.9.21 and 8.10.0-rc1. A model which
+counts on the marker therefore does its work once and moves on, which is the kind of deviation somebody
+finds in production.
+
+The adapter does not look at the marker today. Repeat an activity with a loop in the sequence flow, or
+turn it into a multi-instance activity, where `@MultiInstanceElement`, `@MultiInstanceIndex` and
+`@MultiInstanceTotal` do work. Closed by a check while deploying which refuses such a model, names the
+element and says which form carries instead.
