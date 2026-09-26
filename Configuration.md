@@ -17,8 +17,8 @@ the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillab
 1. [Decision tables](#decision-tables)<br>
    How a business rule task finds the decision your module brought, and what the result looks like to your code.
 1. [What reaches the cluster](#what-reaches-the-cluster)<br>
-   The shared values as process variables, and what a `@TaskParam` of your method reads back out of them. What the
-   cluster makes of a value on the way in is a page of its own,
+   The shared values as process variables, the variable the workflow's name lives in, and what a `@TaskParam` of
+   your method reads back out of them. What the cluster makes of a value on the way in is a page of its own,
    [What becomes of a shared value](What-becomes-of-a-shared-value).
 1. [Keeping workflow modules apart](#keeping-workflow-modules-apart)<br>
    What the three name-clash-avoidance modes deploy here, what multi-tenancy asks of your cluster,
@@ -446,6 +446,11 @@ the aggregate's ID attribute. That variable is how VanillaBP finds the workflow 
 whatever the business id below says, and it is always written as a string. Worth knowing when you search for instances yourself: the cluster
 stores variables as JSON and compares against that JSON, so `{"name":"id","value":"\"4711\""}` finds the instance
 and `"4711"` without the quotes finds nothing.
+
+Nobody but your application picks that value. It is the id of the workflow aggregate, your code assigns it, and
+the cluster only keeps it. So the value you search an instance by is the id your application knows the workflow
+by. What VanillaBP makes of a name it finds in that variable is the platform's rule and is written down there:
+[Starting workflows](https://github.com/vanillabp/adapter-platform-integration/wiki/Starting-workflows#how-vanillabp-tells-the-two-apart).
 
 What the cluster makes of each of those values, the decimal place it drops and the whole number it refuses, is
 [What becomes of a shared value](What-becomes-of-a-shared-value).
