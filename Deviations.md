@@ -22,6 +22,7 @@ like in VanillaBP.
 1. [The job worker flavour of an ad-hoc subprocess is not served](#the-job-worker-flavour-of-an-ad-hoc-subprocess-is-not-served)
 1. [A native image decodes gzip and deflate only](#a-native-image-decodes-gzip-and-deflate-only)
 1. [Compensation handlers run in no fixed order](#compensation-handlers-run-in-no-fixed-order)
+1. [A standard loop is ignored rather than refused](#a-standard-loop-is-ignored-rather-than-refused)
 
 ## The cluster has to be one the adapter can search
 
@@ -321,3 +322,16 @@ calling process does not reach the handlers inside a called process, so undoing 
 something the caller has to model itself. And a multi-instance activity gets ONE handler for the whole
 activity rather than one per iteration, which is what the specification says too: three sequential
 iterations produced one handler job. Nothing announced.
+
+## A standard loop is ignored rather than refused
+
+Camunda 8 has no standard loop. An activity carrying `standardLoopCharacteristics`, the marker a modeller
+draws to repeat one activity while a condition holds, deploys without a word and then runs exactly once.
+There is no error, no incident and no log line, measured on 8.8.39, 8.9.21 and 8.10.0-rc1. A model which
+counts on the marker therefore does its work once and moves on, which is the kind of deviation somebody
+finds in production.
+
+The adapter does not look at the marker today. Repeat an activity with a loop in the sequence flow, or
+turn it into a multi-instance activity, where `@MultiInstanceElement`, `@MultiInstanceIndex` and
+`@MultiInstanceTotal` do work. Closed by a check while deploying which refuses such a model, names the
+element and says which form carries instead.
