@@ -16,6 +16,7 @@ like in VanillaBP.
 1. [Conditional events do not exist](#conditional-events-do-not-exist)
 1. [An error nobody catches stops at an incident](#an-error-nobody-catches-stops-at-an-incident)
 1. [An escalation nobody catches leaves no trace](#an-escalation-nobody-catches-leaves-no-trace)
+1. [A transaction subprocess is between your model and the cluster](#a-transaction-subprocess-is-between-your-model-and-the-cluster)
 1. [Multi-instance has no loop cardinality](#multi-instance-has-no-loop-cardinality)
 1. [A timer's time zone is the cluster's answer](#a-timers-time-zone-is-the-clusters-answer)
 1. [A client certificate cannot be sent to the cluster](#a-client-certificate-cannot-be-sent-to-the-cluster)
@@ -214,6 +215,23 @@ the other case, where the `canceling` task listener VanillaBP writes next to it 
 cancellation, so there the cluster decides what an interrupting escalation does. Camunda documents that an
 interrupting escalation event skips end listeners, which is the detail to check against your release line
 before a model depends on the notification.
+
+## A transaction subprocess is between your model and the cluster
+
+BPMN's cancel event may be modelled inside a transaction subprocess and nowhere else. VanillaBP has no notion
+of either. The model walk of this adapter visits the process, the service-like tasks, user tasks, catch events,
+receive tasks, start events, embedded subprocesses and ad-hoc subprocesses, and a transaction subprocess is
+not one of the kinds it treats specially. So nothing is added to such an element and nothing is refused: the
+file goes to the cluster as you modelled it, and whether the cluster deploys it is answered by Camunda's own
+BPMN coverage reference rather than here. A task drawn inside one is wired like any other task of its process.
+
+Camunda 7 runs the construct, measured and written down
+[there](https://github.com/camunda-community-hub/vanillabp-camunda7-adapter/wiki/Deviations#a-transaction-subprocess-is-the-engines-alone),
+which makes this one of the model questions to settle before a migration rather than after it.
+
+The word cancel means something else everywhere else in these wikis, `cancelTask` and
+`WorkflowEnd.Kind.CANCELED` above all, see
+[this cancel is not BPMN's cancel event](https://github.com/vanillabp/adapter-platform-integration/wiki/Starting-workflows#this-cancel-is-not-bpmns-cancel-event).
 
 ## Multi-instance has no loop cardinality
 
