@@ -674,11 +674,49 @@ nobody else uses.
 **What a shared job type costs when a job reaches the wrong application.** A worker subscribes to a job type
 cluster-wide, so where two applications share one, the cluster hands each job to whichever of them asks first. The
 application which gets it reads the workflow aggregate id out of the job and looks it up in its own database. It
-finds nothing, and the delivery fails with `No workflow aggregate of class ... was found`, which reads as if
-somebody had deleted an aggregate. Nothing in that message says the job belongs to another application. The job is
-then failed rather than handed back, and for a user-task listener job it is failed with no retries left by design,
-so the cluster raises an incident at once and the user task stands in `CREATING` or `CANCELING` until an operator
-resolves it. The application which owns the workflow never sees the job.
+finds nothing, and the delivery is refused.
+
+The refusal is loud on purpose. The job is failed, and a user-task listener job is failed with no retries left, so
+the cluster raises an incident at the first delivery and the user task stands in `CREATING` or `CANCELING` until an
+operator resolves it. VanillaBP does not quietly hand the job back so that the delivery costs the owning
+application nothing, because then nobody would ever learn that two applications share this cluster and take each
+other's work. The work itself is safe. The cluster still holds the task, and the application which owns the
+workflow has lost none of it.
+
+The incident is written for whoever finds it. It names the workflow aggregate the cluster asked for, the adapter,
+the task, the BPMN process, the workflow module and the workflow, so the workflow can be looked up in the other
+application. Then it names the two situations which end here, because nothing in the code can tell them apart: the
+workflow belongs to another application on this cluster, or it belonged to this one and its workflow aggregate was
+deleted while the workflow was still running. The first of the two comes with the property key which ends it,
+spelled for the workflow module and the adapter of that delivery:
+
+```
+io.vanillabp.integration.adapter.spi.workflowtask.DeliveryOfAnUnknownWorkflowException: This application was given
+a task of a workflow it does not own. The BPMS named the workflow aggregate 'b3f1c2a4-1' of class
+'com.example.LoanApproval', and no workflow aggregate of that ID is stored here.
+Delivered by adapter 'camunda8': task 'assessRisk' of BPMN process 'LoanApproval', workflow module 'loan-approval',
+workflow '2251799813685249'.
+Two situations end up here and VanillaBP cannot tell them apart:
+  1. Another application shares this BPMS and owns this workflow. Its task reached this application because both
+     deploy this BPMN process under the same name and nothing keeps the two apart. Look for the workflow in that
+     application. How to separate them depends on the BPMS: give each application an isolation of its own where
+     the BPMS has one, a tenant for example, or let VanillaBP prefix the identifiers of one of them with
+     'vanillabp.workflow-modules.loan-approval.adapters.camunda8.name-clash-avoidance: use-prefix'.
+  2. This application owned the workflow and the workflow aggregate was deleted while the workflow was still
+     running. A workflow aggregate belongs to its workflow and has to live as long as the workflow does.
+Nothing was processed and nothing was completed, so the BPMS still holds the task.
+```
+
+How often this happens is a number rather than a pile of incidents: the counter
+`vanillabp.task.deliveries.unknown.workflow`, tagged with the adapter, the workflow module, the BPMN process and
+the task definition. Nothing is written into the delivery store for it, because that record would sit in the
+application which wrongly got the job while whoever investigates reads the records of the application which owns
+the workflow.
+
+A job of a workflow NOBODY owns ends the same way, and there the incident is the whole answer. That is what a
+process instance left behind by an earlier run of your tests produces: its `canceling` listener job is offered to
+the next worker of that job type, no database anywhere holds the aggregate, and the instance has to be removed
+from the cluster.
 
 So a shared job type is not a slow path, it is an outage of one task per delivery. Keep the applications apart by
 their scope, which is what the two modes above are for.
