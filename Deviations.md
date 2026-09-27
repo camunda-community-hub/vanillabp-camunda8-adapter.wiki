@@ -406,10 +406,12 @@ activities ran. So the handlers may run at once, and where the undoing only work
 has to draw that order.
 
 Two handlers at once are also [two writers on one workflow aggregate](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#two-writers-on-one-aggregate),
-and the deployment does not warn about it. What the adapter reports as an element which can put a second
-token into a workflow is a non-interrupting boundary event, a parallel or inclusive gateway, a parallel
-multi-instance activity, a non-interrupting event subprocess and an ad-hoc subprocess. Compensation is not
-in that list, so an aggregate without a version attribute is not asked about here.
+and the deployment says so. The adapter reads the model for it and reports every compensation throw event
+which starts more than one handler, next to the non-interrupting boundary event, the parallel or inclusive
+gateway, the parallel multi-instance activity, the non-interrupting event subprocess and the ad-hoc
+subprocess. Where the workflow aggregate of that process has no version attribute, the startup report names
+the process, the throw event and the handlers. A throw event which undoes a single activity is not named,
+because the workflow holds one token then.
 
 Three more things were measured on the same cluster and are worth knowing before you model a long
 undoing. A compensation handler is an ordinary job, so it is delivered the way every task is and a repeat
