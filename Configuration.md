@@ -1235,6 +1235,18 @@ instances and reads the `404` as "done" cleans up too early, and the instances i
 job to the next application which asks. Wait until the instance leaves the search instead, and keep an application
 running which answers the listener job.
 
+**A `404` tells you about the key you handed in, not about the task.** This is a user-task command, so it asks
+about a user-task key. Give it a job key and it answers `404` while the task is wide open. A user task a job
+worker serves has such a key: a plain BPMN user task, the shape VanillaBP 1 modelled up to its release 1.6.3,
+for which the cluster keeps no user-task record at all. Measured on 2026-09-28 against `camunda/camunda:8.8.39`,
+`camunda/camunda:8.9.21` and `camunda/camunda:8.10.0-rc1`, on the job key of such a task: the empty
+`UpdateUserTask`, `UserTaskGet` and the user-task search all answered "not found" for a full minute, while the
+job command on the same key was accepted and the engine said it still holds the instance. So the kind of key is
+the condition for reading a `404` as "the task is over". You have to know it before you ask; the answer does not
+tell you. It works the other way round too: hand a user-task key to a job command and you get `NOT_FOUND` for as
+long as the task is open. VanillaBP is caught by neither, because it reads the kind of task off the model and
+sends only the command which fits. Your own task list, or a script which rebuilds this question, can be.
+
 What the question costs is one round trip per open user task of a workflow which is still running, and one side
 effect. The command is an update which changes nothing, and the cluster fires a modelled `updating` task listener
 on it anyway. Where your application serves that listener, VanillaBP recognises the job it caused and closes it
