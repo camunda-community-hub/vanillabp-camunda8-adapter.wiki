@@ -12,7 +12,7 @@ page is only the Camunda 8 part, which cannot live anywhere else.
 1. [Reading a model without changing it](#reading-a-model-without-changing-it)<br>
    The user tasks a file declares, and why you do not call the deploying method for them.
 1. [Opening a worker](#opening-a-worker)<br>
-   How a worker of yours gets the counters an operator reads.
+   The three calls a worker of yours goes through, and what each of them buys.
 1. [Serving a listener job](#serving-a-listener-job)<br>
    The protocol, and what a listener whose failure leaves no retries may expect during a shutdown.
 1. [Going down with the adapter](#going-down-with-the-adapter)<br>
@@ -52,16 +52,47 @@ is not yours to do. Read with the reading method.
 
 ## Opening a worker
 
-Build the worker with the adapter's client, which you get from `Camunda8ClientFactoryRegistry.getFactory(adapterId)`,
-and then hand the builder to
+Build the worker with the adapter's client, which you get from `Camunda8ClientFactoryRegistry.getFactory(adapterId)`.
+Then the builder goes through three calls of `Camunda8Workers`, and each of them is there because one opinion about a
+worker is not yours to hold:
 
 ```java
+var builder = clientFactory.getClient().newWorker().jobType(jobType).handler(...);
 Camunda8Workers.applyWorkerOptions(builder, adapterId, jobType, clientFactory.getConfiguration(), metrics);
+Camunda8Workers.leaseTheActivations(builder, clientFactory.getConfiguration());
+JobWorker worker = Camunda8Workers.open(builder, clientFactory);
 ```
 
-It sets the two things a worker cannot inherit from the client: the job counters, which carry the adapter id and
-the job type, and the stream timeout. A worker assembled without them is not a quieter worker, it is one missing
-from [what an operator gets to see](Configuration#what-an-operator-gets-to-see).
+`applyWorkerOptions` sets the two things a worker cannot inherit from the client: the job counters, which carry the
+adapter id and the job type, and the stream timeout. Leave it out and your worker is not a quieter worker, it is one
+missing from [what an operator gets to see](Configuration#what-an-operator-gets-to-see) - the counters are where
+somebody looks to find out how much work is queued in front of the execution slots.
+
+`leaseTheActivations` takes a lease on every activation where the application asked for one and the release line has
+one. It is separate from the call above on purpose, because a worker which can ever serve an asynchronous task must
+not lease: such a task is completed in phase two by a dispatcher holding no token. Leave it out and your worker does
+not lease although the application configured it to, which is the starvation
+[`job-lease`](Configuration#a-job-somebody-else-holds) exists to prevent: two components serving one job type with
+different opinions about the lease. Why there is no default, and what a lease costs a rollback, is
+[decision 36](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#36-a-job-this-adapter-holds-from-the-activation-to-the-answer-leases-it-and-the-application-says-whether).
+
+`open` opens the worker and counts it among the workers of this adapter id. Leave it out - call `builder.open()`
+yourself - and the worker runs, but it is a connection nobody counted. The workers of one client share its
+connection pool, and the adapter holds the number of open workers against that pool while the application starts
+(see [the connection pool](Sizing#the-connection-pool)). A worker missing from the count is missing from that sum, so
+an application which fitted while the adapter counted alone can cross the limit with nothing saying so, and then
+every job waits up to a `request-timeout` with no line in the log.
+
+None of the three can be made automatic. For the adapter to see a worker it did not open, it would have to hand the
+client an implementation of a client interface, and the Camunda client adds methods to its interfaces in patch
+releases. The adapter would then break on an upgrade of the cluster nobody asked it about. So the three calls are the
+price of an extension opening workers on somebody else's client, and this page is where they are written down.
+
+Two details about the check, if you open workers after your extension started. It runs on every `open`, so it runs on
+the number which is true at that moment: open five workers past the limit and the message names the first one which
+crossed it, not the five. And an extension which brings a CLIENT OF ITS OWN has a connection pool of its own, so its
+workers are none of this adapter's business. Such a worker does not go through `open`, and nothing about it is
+counted or warned about - you size that pool yourself.
 
 How long a job of yours stays locked is not a setting of your own either.
 `clientFactory.getJobTimeoutResolver().jobTimeoutFor(workflowModuleId, bpmnProcessId, taskDefinition)` answers

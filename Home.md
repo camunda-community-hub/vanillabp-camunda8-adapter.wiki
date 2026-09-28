@@ -30,6 +30,8 @@ only adds what a user of THIS adapter has to know:
    Every call this adapter makes against a cluster and what it is for.
 1. [What a handler may assume about its thread](#what-a-handler-may-assume-about-its-thread)<br>
    How many handlers run at once, and what blocking one of them costs.
+1. [Sizing](Sizing)<br>
+   What a job worker costs, how many of them your models open, and the two limits they run into.
 1. [What a worker fetches](Configuration#what-a-worker-fetches)<br>
    Which process variables reach a job, and the one case you have to widen it.
 1. [What an operator gets to see](Configuration#what-an-operator-gets-to-see)<br>
@@ -147,7 +149,9 @@ live with [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISI
 
 The number is `vanillabp.adapters.<id>.worker-threads`, and
 [How many handlers run at once](Configuration#how-many-handlers-run-at-once) says what to set it to and what the
-virtual-thread mode changes. A job is delivered at least once, so a handler has to survive being called again
+virtual-thread mode changes. [Sizing](Sizing) puts it next to the other three numbers an operator asks for before
+the start: what one worker costs, how many the models open, and how many HTTP connections the client keeps for
+all of them. A job is delivered at least once, so a handler has to survive being called again
 anyway, see
 [a repeated delivery](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-repeated-delivery-does-not-run-your-handler-again).
 
