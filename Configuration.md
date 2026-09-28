@@ -22,8 +22,8 @@ the platform wiki: [Migrating from VanillaBP 1 to 2](https://github.com/vanillab
    [What becomes of a shared value](What-becomes-of-a-shared-value).
 1. [Keeping workflow modules apart](#keeping-workflow-modules-apart)<br>
    What the three name-clash-avoidance modes deploy here, what multi-tenancy asks of your cluster,
-   what a start says about a name the cluster already held, and when two workflow modules using one
-   BPMN process id end the boot.
+   the one element where prefixing is not transparent, what a start says about a name the cluster
+   already held, and when two workflow modules using one BPMN process id end the boot.
 1. [How many handlers run at once](#how-many-handlers-run-at-once)<br>
    The execution slots of the worker pool, and what blocking one of them costs.
 1. [Timeouts and worker settings](#timeouts-and-worker-settings)<br>
@@ -555,7 +555,8 @@ scope they land in is decided by the
 
 Prefixing is what makes tenants avoidable, which matters because Camunda licenses per tenant. It is transparent:
 your BPMN, your business code and your configuration keep the plain identifiers, and the adapter translates at every
-boundary (starting a workflow, correlating a message, throwing a BPMN error, delivering a job, the viewer API).
+boundary (starting a workflow, correlating a message, throwing a BPMN error, delivering a job, the viewer API). One
+element is the exception, and it is [a called process named by an expression](#a-called-process-named-by-an-expression).
 
 **A cluster without multi-tenancy rejects tenant ids.** The default `by-adapter` is version 1's behavior, so an
 application upgrading without touching its configuration keeps addressing the workflows it started before. It asks
@@ -599,6 +600,41 @@ vanillabp:
 
 The warning is then gone (a DEBUG line remains). This is an acknowledgement, not a log-level setting: with a wrong
 one, two workflow modules address the very same processes and jobs and nothing says so any more.
+
+### A called process named by an expression
+
+`use-prefix` is transparent everywhere but here. Where a call activity names the process it calls with a static id,
+the adapter rewrites that id together with the process it points at and nothing changes for you. Where it names it
+with a FEEL expression, the expression is left exactly as you wrote it, and then it has to produce the prefixed id
+itself:
+
+```xml
+<!-- what you model -->
+<zeebe:calledElement processId="=whichProcess" />
+
+<!-- what the expression has to yield in workflow module 'loan-approval' -->
+<zeebe:calledElement processId="=&quot;loan-approval__&quot; + whichProcess" />
+```
+
+The reason is that a FEEL expression takes up the whole attribute. A prefix written in front of it becomes part of
+the expression's text rather than part of the id it yields, and `loan-approval__=whichProcess` names no process and
+parses as no expression either. The alternative would be for the adapter to rewrite your FEEL, and not every
+expression survives having a concatenation wrapped around it, so it leaves yours alone. The decision id of a
+business rule task (`zeebe:calledDecision`) is left alone for the same reason.
+
+You do not have to search your models for these elements. Every boot names them:
+
+```
+Camunda8[camunda8]: 1 call activity(ies) of BPMN process 'LoanApproval' (workflow module 'loan-approval') name the
+process they call by a FEEL expression: 'Activity_CallTheOtherProcess'. Name-clash avoidance 'use-prefix' ...
+deploys every process of this workflow module under a prefix, and a prefix cannot be written in front of an
+expression ...
+```
+
+Where your expression already yields a prefixed id there is nothing to do, and the warning stays anyway, because the
+adapter cannot evaluate your FEEL to find out. Where it does not, the call fails the moment a workflow reaches the
+element: the plain id names no process on the cluster. Under `by-adapter` and `none` no id carries a prefix, so
+there is nothing to say and nothing is said.
 
 ### Two workflow modules with the same BPMN process id
 
