@@ -379,32 +379,63 @@ carries a `zeebe:taskDefinition`, a worker has to fetch that job and complete it
 to activate, round after round. A `@WorkflowTask` method has no way to say that, so VanillaBP opens no worker for
 such an element.
 
-Your model still deploys, and the workflow reaches the element and stops there. The job the cluster activated is
-fetched by nothing and ends in an incident once its retries are used up. The deployment therefore writes one WARN
-per BPMN process naming the element, what it costs and the two ways out: let the model name the activities and fill
-the aggregate attribute that expression reads, or leave the element to a runtime which does serve it. An element
-carrying a `zeebe:modelerTemplate` is silently left alone, because that is exactly what the Camunda AI agent is and
-a connector runtime owns its job type.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#ad-hoc-subprocesses)
-
-## A user task a job worker serves is not served, and refused where you claim the process
-
-Camunda 8 knows two kinds of user task. A Camunda-managed one carries `zeebe:userTask`, and that is the one this
-adapter serves, see [the BPMN model](Configuration#the-bpmn-model-for-camunda-8). The other kind is a plain BPMN
-user task, which the cluster serves with a job of `io.camunda.zeebe:userTask`. VanillaBP 1 modelled exactly that up
-to its release 1.6.3 and read the task definition off the `formKey`; this version opens no worker on that job type,
-and a user task carrying no `zeebe:userTask` is the same element whether or not it carries a `formKey`.
-
-What such an element costs you is the whole task. A workflow which reaches it stands there until the job's retries
-are used up, no notification arrives when the task is created or canceled, and `completeUserTask` cannot complete
-it, because the id such a task hands out is a job key while the cluster expects a user-task key.
+A workflow which reached the element would stop there. The job the cluster activated is fetched by nothing and ends
+in an incident once its retries are used up, and nothing later in the boot sees it, because the element produces no
+task spec and no check misses a method.
 
 So a BPMN process one of your `@WorkflowService` classes claims and which carries such an element does not deploy.
-Your application does not start, and the message names the process, the elements, the shape each of them is
-modelled in and the two ways out. A process none of your classes claims is only named, in one WARN per process:
-that model reaches the cluster because of the file it sits in, and whoever owns it may serve such a job with a
-worker of their own. Where that worker is yours, give the element a `zeebe:taskDefinition` naming its job type and
-the check passes over it.
+Your application does not start, and the message names the element, what it costs and the two ways out: let the
+model name the activities and fill the aggregate attribute that expression reads, or leave the element to a runtime
+which does serve it. A process none of your classes claims earns one WARN per process instead and the boot goes on,
+because that model reaches the cluster because of the file it sits in. An element carrying a
+`zeebe:modelerTemplate` is silently left alone in both cases, because that is exactly what the Camunda AI agent is
+and a connector runtime owns its job type.
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#ad-hoc-subprocesses)
+
+## A listener whose job type no method names is refused where you claim the process
+
+A `zeebe:taskListener` of a Camunda-managed user task and a `zeebe:executionListener` of any element both name a
+job type, and VanillaBP serves such a listener where a `@WorkflowTask` method of yours names that job type, see
+[the BPMN model](Configuration#the-bpmn-model-for-camunda-8). A listener no method names is served by nothing here.
+The cluster creates its job the moment it reaches the listener, so a workflow stands inside the element until
+something takes that job, with no incident and nothing in any log.
+
+So a BPMN process one of your `@WorkflowService` classes claims and which carries such a listener does not deploy.
+A process none of your classes claims keeps a WARN naming the listener, for the reason every unclaimed process
+keeps one: that model reaches the cluster because of the file it sits in.
+
+The job type cannot say who answers it, which is the part you have to know about. A worker somebody else runs and a
+worker you run beside this application look exactly the same in your model. So where that job is answered
+elsewhere, say it in the model: give the ELEMENT a `zeebe:modelerTemplate`, which is how this adapter is told that
+an element belongs to the runtime which owns it. Such a listener is named in a WARN of its own and the boot goes
+on. What it costs is one miss: where you meant VanillaBP to serve the listener of a templated element and forgot
+the method, you read a warning rather than a refusal.
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#listeners-somebody-modelled)
+
+## A user task a job worker serves is not accepted, and refused where you claim the process
+
+Camunda 8 knows two kinds of user task. A Camunda-managed one carries `zeebe:userTask` and the cluster manages it,
+and that is the one this adapter serves, see [the BPMN model](Configuration#the-bpmn-model-for-camunda-8). The other
+kind has no `zeebe:userTask` and a job worker serves it, with a job of `io.camunda.zeebe:userTask`. VanillaBP 1
+modelled exactly that up to its release 1.6.3 and read the task definition off the `formKey`. **This adapter does
+not accept that shape.** A user task without `zeebe:userTask` is the same element to it whether or not it carries a
+`formKey`, and whether or not some worker on the cluster would fetch the job: the model says a job worker serves the
+task, and that is already the answer.
+
+What the shape would cost you is why it is refused rather than left alone. A workflow which reaches such an element
+stands there until the job's retries are used up, no notification arrives when the task is created or canceled, and
+`completeUserTask` cannot complete it, because the id such a task hands out is a job key while the cluster expects a
+user-task key.
+
+So a BPMN process one of your `@WorkflowService` classes claims and which carries such an element does not deploy.
+Your application does not start, and the message names the process, the elements, the shape each of them is modelled
+in and the ways out. A process none of your classes claims is only named, in one WARN per process: that model
+reaches the cluster because of the file it sits in, and whoever owns it may serve such a job with a worker of their
+own.
+
+One element carries the shape and is still none of this. Give the element a `zeebe:taskDefinition` naming the job
+type of a worker of YOURS, and the check passes over it: the element is then yours to serve, so VanillaBP notifies
+nobody about it and completes nothing of it, and it is no user task of VanillaBP's any more.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#task-processing)
 
 ## A native image decodes gzip and deflate only

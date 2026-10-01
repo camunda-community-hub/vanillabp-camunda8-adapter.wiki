@@ -204,26 +204,29 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
 | Element | What names the task definition | Notes |
 |---|---|---|
 | service, send, business-rule and script task | the **`zeebe:taskDefinition` type** | set *Task definition → Type* to the `@WorkflowTask` method's task definition, which defaults to the method name |
-| user task | the **EXTERNAL form reference** of a Camunda-managed user task (`zeebe:userTask`) | the convention of VanillaBP 1 since its release 1.7.0, which is where the external reference replaced the older `formKey` of a job-worker user task; the adapter adds the lifecycle listeners itself, and a user task still modelled the older way is not served, see below |
+| user task | the **EXTERNAL form reference** of a Camunda-managed user task (`zeebe:userTask`) | the convention of VanillaBP 1 since its release 1.7.0, which is where the external reference replaced the older `formKey` of a job-worker user task; the adapter adds the lifecycle listeners itself, and a user task still modelled the older way is not accepted, see below |
 | message catch event, message boundary event, receive task | the message name | **no `zeebe:subscription` correlation key has to be modelled**, see below |
 | message start event | the message name | `startWorkflowByMessage` publishes with an empty correlation key |
 | ad-hoc subprocess | nothing your application owns | the element is not a task of yours and gets no `@WorkflowTask` method; the activities inside it carry their own task definitions and are wired like any other task, and which of them run is decided by `zeebe:adHoc activeElementsCollection`, see below |
 
-- **A user task the way version 1 modelled it is not served, and your application says so at boot.** Up to its
-  release 1.6.3 VanillaBP modelled a user task as a plain BPMN user task carrying a `formKey`, and a user task
-  carrying no `zeebe:userTask` at all is the same thing to the cluster: it hands out a job of
-  `io.camunda.zeebe:userTask`, and this version opens no worker on that job type. A workflow which reaches such
-  an element stands there until the job's retries are used up, nothing tells your application about the task,
-  and `completeUserTask` cannot answer it, because the id such a task hands out is a job key while the cluster
-  expects a user-task key. So the deployment refuses a BPMN process which one of your `@WorkflowService` classes
-  claims and which carries such an element. That class says your application serves the process, and this
-  element is where that stops being true. The message names the process, the elements, which of the two shapes
-  each of them is, and the two ways out: make the user task a Camunda-managed one whose external form reference
-  names the task definition of your `@WorkflowTask` method, or take the element out of the model. Where a worker
-  of your own serves the element, give it a `zeebe:taskDefinition` naming that worker's job type and the check
-  passes over it. A BPMN process none of your classes claims is only named, in one WARN per process, and the
-  boot goes on: such a model reaches the cluster because of the file it sits in, and there is nothing in it for
-  you to change. Both messages say how many tasks are open on the elements right now. That number comes from the
+- **A user task the way version 1 modelled it is not accepted, and your application says so at boot.** Up to its
+  release 1.6.3 VanillaBP modelled a user task as a plain BPMN user task carrying a `formKey`. A user task without
+  `zeebe:userTask` is a user task a JOB WORKER serves, and this adapter takes a user task only where the cluster
+  manages it. The shape of the element is the whole question: nothing asks whether some worker on your cluster
+  would fetch the job, because your model already says who serves the task. What the shape would cost you is why
+  it is refused rather than left alone. The cluster hands out a job of `io.camunda.zeebe:userTask` and this
+  version opens no worker on that job type, so a workflow which reaches such an element stands there until the
+  job's retries are used up, nothing tells your application about the task, and `completeUserTask` cannot answer
+  it, because the id such a task hands out is a job key while the cluster expects a user-task key. So the
+  deployment refuses a BPMN process which one of your `@WorkflowService` classes claims and which carries such an
+  element. That class says your application stands in for the process. The message names the process, the
+  elements, which of the two shapes each of them is, and the ways out: make the user task a Camunda-managed one
+  whose external form reference names the task definition of your `@WorkflowTask` method, or take the element out
+  of the model. Where a worker of your own serves the element, give it a `zeebe:taskDefinition` naming that
+  worker's job type and the check passes over it: the element is then yours to serve rather than a user task of
+  VanillaBP's, so nothing notifies you about it and nothing completes it. A BPMN process none of your classes
+  claims is only named, in one WARN per process, and the boot goes on: such a model reaches the cluster because of
+  the file it sits in, and there is nothing in it for you to change. Both messages say how many tasks are open on the elements right now. That number comes from the
   cluster's index: it counts the jobs of the element's job type which the index has not seen end yet, so it falls
   to zero as the tasks are worked off. The plain total of that search never did, because the index keeps a job
   after it is over. The number is near rather than exact, because an exporter feeds the index and the index runs
@@ -274,11 +277,15 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   `vanillabp.adapters.<id>.allow-listeners` says it should, and a model carrying such a listener does not
   start your application while that key is off. Served means a `@WorkflowTask` method of yours names the
   listener's job type, and named by its TASK DEFINITION: `@WorkflowTask(id = ...)` names the element, and
-  one element may carry a task and a listener at once. A listener whose job type no method of yours names
-  is left alone, because a worker you run yourself may be the answer - and the boot names it anyway, since
-  the cluster creates that job either way. The refusal is the point: without a method there is no worker for
-  the job type, the cluster creates the job all the same, and the workflow stops right there with no
-  incident and no message. The key is settable per adapter, per workflow module and per workflow, the most
+  one element may carry a task and a listener at once. The refusal is the point: without a method there is
+  no worker for the job type, the cluster creates the job all the same, and the workflow stops right there
+  with no incident and no message. **A listener whose job type no method of yours names does not deploy
+  either, where one of your `@WorkflowService` classes claims the process.** That class says your
+  application stands in for the process, and a job nothing answers is where that stops being true. Where
+  such a job IS answered elsewhere, by a connector or by a worker you run beside this application, say it
+  in the model: give the ELEMENT a `zeebe:modelerTemplate`, which is how this adapter is told that an
+  element belongs to the runtime which owns it, and the listener is named in a WARN instead. A process none
+  of your classes claims keeps a WARN as well. The key is settable per adapter, per workflow module and per workflow, the most
   specific configured value winning in both directions, see
   [the property](#timeouts-and-worker-settings). A job type starting with `io.vanillabp.` belongs to
   VanillaBP or to one of its extensions and is none of this: those listeners are served whatever you
@@ -327,9 +334,11 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   however short the list looks, since the list is data rather than model. A workflow aggregate carrying a version
   attribute stays quiet; one without earns the warning of that check. The other flavour, where the element itself carries a `zeebe:taskDefinition` and a worker decides round
   by round which activities to activate, is
-  [not served](Deviations#the-job-worker-flavour-of-an-ad-hoc-subprocess-is-not-served) and the deployment says
-  so. An element built from an element template is left alone there, which is what the Camunda AI agent is: a
-  connector runtime fetches that job and VanillaBP serves the activities it picks as tools.
+  [not served](Deviations#the-job-worker-flavour-of-an-ad-hoc-subprocess-is-not-served): a BPMN process one of
+  your `@WorkflowService` classes claims and which carries such an element does not deploy, and one none of
+  them claims earns a WARN. An element built from an element template is left alone there, which is what the
+  Camunda AI agent is: a connector runtime fetches that job and VanillaBP serves the activities it picks as
+  tools.
 - **A correlation is checked against the MODELS before your transaction commits**, not against a subscription.
   The message name has to be declared by a BPMN model of the workflow module - and it does not matter which
   application version deployed that model: the check reads the models of the current deployment first and, where
@@ -577,8 +586,9 @@ scope they land in is decided by the
 
 Prefixing is what makes tenants avoidable, which matters because Camunda licenses per tenant. It is transparent:
 your BPMN, your business code and your configuration keep the plain identifiers, and the adapter translates at every
-boundary (starting a workflow, correlating a message, throwing a BPMN error, delivering a job, the viewer API). One
-element is the exception, and it is [a called process named by an expression](#a-called-process-named-by-an-expression).
+boundary (starting a workflow, correlating a message, throwing a BPMN error, delivering a job, the viewer API). Where
+you wrote a name as a FEEL expression instead, the prefix goes INSIDE the expression, see
+[a name written as an expression](#a-name-written-as-an-expression).
 
 **A cluster without multi-tenancy rejects tenant ids.** The default `by-adapter` is version 1's behavior, so an
 application upgrading without touching its configuration keeps addressing the workflows it started before. It asks
@@ -623,11 +633,11 @@ vanillabp:
 The warning is then gone (a DEBUG line remains). This is an acknowledgement, not a log-level setting: with a wrong
 one, two workflow modules address the very same processes and jobs and nothing says so any more.
 
-### A called process named by an expression
+### A name written as an expression
 
-`use-prefix` is transparent here as well, and it takes a detour to stay that way. Where a call activity names the
-process it calls with a static id, the adapter rewrites that id together with the process it points at. Where it
-names it with a FEEL expression, the prefix cannot go in front of the expression, so it goes INSIDE it:
+`use-prefix` is transparent here as well, and it takes a detour to stay that way. Where your model writes a plain
+name, the adapter rewrites it together with whatever it points at. Where your model writes a FEEL expression
+instead, the prefix cannot go in front of the expression, so it goes INSIDE it:
 
 ```xml
 <!-- what you model -->
@@ -639,16 +649,30 @@ names it with a FEEL expression, the prefix cannot go in front of the expression
 
 Your expression keeps yielding the plain id your own model declares. There is nothing to change in your model and
 nothing to change in your code, which is the point: the same model runs on a BPMS which needs no prefix at all.
-The decision id of a business rule task (`zeebe:calledDecision`) is rewritten the same way.
 
 The reason for the detour is that a FEEL expression takes up the whole attribute. A prefix written in front of it
 becomes part of the expression's text rather than part of the id it yields, and `loan-approval__=whichProcess`
 names no process and parses as no expression either.
 
-**One model does not boot: an expression which composes the prefix itself.** It would be given a second one, the
-cluster would be asked for `loan-approval__loan-approval__PaymentHandling`, and the call would fail the moment a
-workflow reached the element. The boot ends instead and names the file, the element and the expression to take the
-prefix out of.
+**It holds at every place this mode prefixes**, not only at a call activity: the `processId` of a
+`zeebe:calledElement`, the `decisionId` of a `zeebe:calledDecision`, a `bpmn:message` or `bpmn:signal` name, a
+`bpmn:error` or `bpmn:escalation` code, a `zeebe:taskDefinition` type, the external form reference of a user task
+and the job type of a listener VanillaBP serves. One rule decides all of them: does the value start with `=`? A job
+type is scoped by its BPMN process as well, so its frame carries the longer prefix:
+
+```xml
+<!-- in BPMN process 'LoanApproval' of workflow module 'loan-approval' -->
+<zeebe:taskDefinition type="=&quot;loan-approval__LoanApproval__&quot; + string(whichOne)" />
+```
+
+The rule is not asked whether Camunda 8 evaluates an expression at that place today. Such a list would age with
+every Camunda release, while the rule cannot be wrong: where no expression is evaluated, a value of yours starting
+with `=` does not appear, and where Camunda learns to evaluate one, nothing changes for you.
+
+**One model does not boot: an expression which composes the prefix itself**, at any of those places. It would be
+given a second one, the cluster would be asked for `loan-approval__loan-approval__PaymentHandling`, and whatever
+reads that name would fail the moment a workflow reached the element. The boot ends instead and names the file, the
+element, the attribute and the expression to take the prefix out of.
 
 What the rewrite costs you is worth knowing before you read a message about it. Camunda 8 parses the FEEL of a
 model while it deploys it, so a syntax error in your own part refuses the deployment, and the cluster's answer
@@ -1136,7 +1160,7 @@ That is a short list, and the adapter derives it per worker from the models you 
   of the CALL ACTIVITY count too, so the list covers every place that process is called from. Where a call
   activity names the process it calls by an expression, no deployment can say which process that is, so every
   worker also asks for `vanillabpMiParents`, in which such a caller hands its iterations down (see
-  [a called process named by an expression](#a-called-process-named-by-an-expression)). A worker of a process
+  [a name written as an expression](#a-name-written-as-an-expression)). A worker of a process
   nobody calls that way pays nothing for it: the variable is not there, and a name which is not there does not
   reach the job at all;
 - every variable a `@TaskParam` of the methods serving that element asks for. VanillaBP reads those names off your
