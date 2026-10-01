@@ -975,12 +975,12 @@ difference between knowing that something hangs and knowing what hangs, so the l
 has no time limit. It is written once and not repeated while the state lasts, and one INFO says when a slot came
 free again.
 
-One more thing used to happen on the preview line, and it was not this adapter's doing. Up to `8.10.0-alpha5` the
-Camunda client planned its next poll only when no job of that worker was still in a handler, so from the first
-poll which brought nothing back that worker stopped asking at all, even with free slots. It hit the one worker,
-which here is one job type. Camunda fixed it in `8.8.37` and `8.9.18`, which is what the two GA lines are built
-against, and carried the fix into `8.10.0-rc1`, which is what the preview line pins now. It was reported to
-Camunda as SUPPORT-34723. Measured against `camunda/camunda:8.10.0-rc1` on 2026-09-25: with four slots and one
+One more thing used to happen on the 8.10 line while it was built against an alpha, and it was not this
+adapter's doing. Up to `8.10.0-alpha5` the Camunda client planned its next poll only when no job of that worker
+was still in a handler, so from the first poll which brought nothing back that worker stopped asking at all,
+even with free slots. It hit the one worker, which here is one job type. Camunda fixed it in `8.8.37` and
+`8.9.18`, and carried the fix into `8.10.0-rc1` and into the release `8.10.0`. Every line is built against a
+client which has it. It was reported to Camunda as SUPPORT-34723. Measured against `camunda/camunda:8.10.0-rc1` on 2026-09-25: with four slots and one
 handler blocked, the worker kept asking and was handed the same job again as soon as its lock ran out, four times
 over. So a handler which never returns does not only cost its own slot on this line, it is handed the same job
 once per slot until it holds them all. And once it holds them all, the client can no longer complete a request of

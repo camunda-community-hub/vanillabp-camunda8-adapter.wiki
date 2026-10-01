@@ -56,7 +56,9 @@ wiki, key by key, together with the behaviours which changed underneath:
 ## Getting started
 
 The adapter's version carries the Camunda 8 minor it was built against as a suffix, and the examples below use the
-line for 8.9. Which line your cluster asks for is on [which release line to use](#which-release-line-to-use).
+line for 8.10, which is the newest one. Which line your cluster asks for is on
+[which release line to use](#which-release-line-to-use), and on the 8.10 line your application pins one more
+dependency, see [the one dependency the 8.10 line asks of you](#the-one-dependency-the-810-line-asks-of-you).
 
 ### Spring Boot
 
@@ -67,7 +69,7 @@ integration:
 <dependency>
   <groupId>org.camunda.community.vanillabp</groupId>
   <artifactId>camunda8-adapter-spring-boot</artifactId>
-  <version>2.0.0-8.9</version>
+  <version>2.0.0-8.10</version>
 </dependency>
 ```
 
@@ -84,7 +86,7 @@ Both VanillaBP and the adapter are Quarkus extensions, so both have to be added 
 <dependency>
   <groupId>org.camunda.community.vanillabp</groupId>
   <artifactId>camunda8-adapter-quarkus</artifactId>
-  <version>2.0.0-8.9</version>
+  <version>2.0.0-8.10</version>
 </dependency>
 ```
 
@@ -168,9 +170,9 @@ client pin is at or below your cluster's minor [(why)](https://github.com/vanill
 <!-- line-table: written by bin/wiki-line-table.sh from pom.xml -->
 | Your cluster | Version to use | Client it is built against | Cluster the tests ran against |
 |---|---|---|---|
-| 8.8.x | `2.x.y-8.8` | `8.8.39` | `camunda/camunda:8.8.39` |
-| 8.9.x and above | `2.x.y-8.9` | `8.9.21` | `camunda/camunda:8.9.21` |
-| 8.10 rc | `2.x.y-8.10-rc<n>` | `8.10.0-rc1` | `camunda/camunda:8.10.0-rc1` |
+| 8.8.x | `2.x.y-8.8` | `8.8.40` | `camunda/camunda:8.8.40` |
+| 8.9.x | `2.x.y-8.9` | `8.9.21` | `camunda/camunda:8.9.21` |
+| 8.10.x and above | `2.x.y-8.10` | `8.10.0` | `camunda/camunda:8.10.0` |
 <!-- /line-table -->
 
 The reason for the suffix is that Camunda promises a client against clusters of its own version and newer, and
@@ -187,9 +189,9 @@ version suffix to find out what exists. Where your cluster cannot do something t
 naming your line, `cancelUserTask` being the example. At startup the adapter logs its line and the client it was
 built against, so the log tells you which cluster minimum is in effect.
 
-### The one dependency the preview line asks of you
+### The one dependency the 8.10 line asks of you
 
-On `2.x.y-8.10-rc<n>` your application pins `protobuf-java` itself:
+On `2.x.y-8.10` your application pins `protobuf-java` itself:
 
 ```xml
 <dependency>
@@ -209,8 +211,8 @@ application started and died on its first command to the cluster, with `Detected
 Gencode/Runtime versions` and no hint at all.
 
 Read the number from the client of the line you use rather than from here: it is the `protobuf-java` version in
-the POM of `io.camunda:camunda-client-java`. The two GA lines need nothing, because both platforms already
-manage a protobuf newer than their clients ask for.
+the POM of `io.camunda:camunda-client-java`. The 8.8 and the 8.9 line need nothing, because both platforms
+already manage a protobuf newer than their clients ask for.
 
 ### Moving to another line
 
@@ -224,9 +226,14 @@ which it never changes on its own.
 }
 ```
 
-A GA line lives until the next minor goes GA, so two GA lines exist at a time plus the preview against the
-pre-release of the next minor. When 8.10 goes GA, 8.9 becomes the previous GA and 8.8 ends, although Camunda supports 8.8 until April
-2027. That is our policy rather than a technical limit.
+All three lines take bugfixes. 8.10 is where new features land, and 8.8 and 8.9 take fixes for as long as they
+are carried. A line does not end on the day the next minor goes GA: Camunda supports 8.8 until April 2027, and
+ending the line would mean asking a cluster which is still in support to upgrade before it can have the next
+fix.
+
+There is no preview line at the moment. One exists while Camunda publishes pre-releases of the next minor, so
+that a feature only the new cluster can do is available before that cluster is GA, and it is published as a
+pre-release itself (`2.x.y-8.11-alpha1`). Take it only where the cluster is not productive yet.
 
 Snapshots carry no suffix yet: until the first release they are `2.0.0-SNAPSHOT` of the current GA line.
 

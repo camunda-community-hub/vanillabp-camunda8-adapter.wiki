@@ -58,7 +58,7 @@ carry the BPMN process in them, so the number grows with the processes of a work
 
 So counting them is: add up the task definitions of every workflow module of this adapter id, then add one per
 process for each of the other kinds your models use. Our own Spring Boot test application deploys 35 processes and
-opens 85 workers on the GA lines, 115 on the `8.10` line where the cancel listener comes on top.
+opens 85 workers on the `8.8` and `8.9` lines, 115 on the `8.10` line where the cancel listener comes on top.
 
 What each job type is composed of, and why two processes do not share a worker, is in the
 [README](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#how-many-workers-an-application-opens-and-what-one-costs).
@@ -133,7 +133,7 @@ its own. So the workers are rounds of the pool, and every round costs a full `re
 | 201 to 300                    | 3      | 32 s |
 
 Ten seconds per round at the default `request-timeout`, plus two for the last worker to report itself closed.
-Measured on 2026-09-28 against a cluster of the current GA line with a client pool of 30: one round of workers was
+Measured on 2026-09-28 against `camunda/camunda:8.9.21` with a client pool of 30: one round of workers was
 released after 5,6 and 6,3 seconds, two rounds after 15,4 and three rounds after 25,5. Where inside its last round a
 shutdown lands depends on how far that round had got when the workers were closed, so plan for the whole round. The
 two seconds come from the run which ran out: 115 workers on a pool of 100 are two rounds, and that application gave

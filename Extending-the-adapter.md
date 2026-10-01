@@ -167,12 +167,12 @@ The cluster this adapter is tested against is published:
 <dependency>
   <groupId>org.camunda.community.vanillabp</groupId>
   <artifactId>camunda8-adapter-test-support</artifactId>
-  <version>2.0.0-8.9</version>
+  <version>2.0.0-8.10</version>
   <scope>test</scope>
 </dependency>
 ```
 
-Take the version of the [release line](#which-release-line-to-use) you build against: the image follows the
+Take the version of the [release line](Home#which-release-line-to-use) you build against: the image follows the
 client the line pins, so your tests meet the oldest cluster your artifacts accept.
 
 `ClusterUnderTest.cluster()` is the everyday cluster, `cluster(logName)` the same one where a module starts more
