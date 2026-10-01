@@ -636,6 +636,45 @@ adapter cannot evaluate your FEEL to find out. Where it does not, the call fails
 element: the plain id names no process on the cluster. Under `by-adapter` and `none` no id carries a prefix, so
 there is nothing to say and nothing is said.
 
+#### What such a call activity tells the process it reaches
+
+A call activity used for decomposition is an embedded subprocess which happens to live in another file, so a task
+in the called process runs in the iterations of the call activity and is told about them. That holds here too,
+although the adapter cannot see which process the expression names.
+
+The reason it holds is that the iterations are the CALLER's model knowledge, and that model is complete while your
+application starts. So the adapter writes it down. While deploying, such a call activity gets one more input
+mapping, which appends one entry to the process variable `vanillabpMiParents`: the calling process, and the
+multi-instance elements around the call activity, outermost first. Each of them carries the BPMN element id, the
+index, the total and the item. A call activity which is multi-instance itself is one of those elements. Your
+`@MultiInstanceElement`, `@MultiInstanceIndex` and `@MultiInstanceTotal` are answered from it, and nothing in the
+called process says where the answer came from.
+
+```json
+[ { "process": "loan-approval__OrderProcess",
+    "levels": [ { "element": "PerGroup", "index": 1, "total": 2, "item": "g1" },
+                { "element": "CallCheck", "index": 2, "total": 3, "item": "p2" } ] } ]
+```
+
+A second such call activity further down appends its own entry, so a chain several processes long works. The values
+are in the entry rather than named by it, because a worker's fetch list is fixed when the worker opens: it cannot
+read the variable, look inside and then ask for the names it finds there.
+
+A call activity saying `propagateAllParentVariables="false"` is told nothing of this. You switched the caller's
+context off on purpose there, so a task in the called process reports no iteration, the same as with a statically
+named call.
+
+A call which reaches a process of ANOTHER workflow module reports no iteration either. The adapter never saw that
+caller's model, so it does not know what the entry means and drops it rather than guessing. The same happens where
+the called process works on a workflow aggregate of its own, which is not decomposition but a business case of its
+own. A DEBUG line names the caller in both cases.
+
+The variable counts against the cluster's message size limit, and the adapter cannot catch that: it arrives as an
+incident on the call activity rather than as a refused deployment. There is a lot of room. Three levels carrying
+1 KB items cost about 3.3 KB, while the limit bites somewhere above a megabyte of chain. What gets expensive is the
+ITEM and not the depth, so let your `inputCollection` hold identifiers rather than objects - which is what it
+should hold anyway, since the collection itself travels to the cluster.
+
 ### Two workflow modules with the same BPMN process id
 
 Two of your workflow modules may use the same BPMN process id as long as the cluster keeps the two modules apart.
@@ -1047,7 +1086,12 @@ That is a short list, and the adapter derives it per worker from the models you 
 - the multi-instance variables of the iterations around the element the job belongs to, which the adapter injected
   into your model while deploying it. They are what `@MultiInstanceIndex`, `@MultiInstanceTotal` and
   `@MultiInstanceElement` are answered from. Where the element sits in a process another one calls, the iterations
-  of the CALL ACTIVITY count too, so the list covers every place that process is called from;
+  of the CALL ACTIVITY count too, so the list covers every place that process is called from. Where a call
+  activity names the process it calls by an expression, no deployment can say which process that is, so every
+  worker also asks for `vanillabpMiParents`, in which such a caller hands its iterations down (see
+  [a called process named by an expression](#a-called-process-named-by-an-expression)). A worker of a process
+  nobody calls that way pays nothing for it: the variable is not there, and a name which is not there does not
+  reach the job at all;
 - every variable a `@TaskParam` of the methods serving that element asks for. VanillaBP reads those names off your
   annotations while it wires your application, so the list follows your code: adding a parameter to a method is all
   it takes for its variable to travel with the job, whether or not your BPMN model mentions the name anywhere. The
