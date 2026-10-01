@@ -223,8 +223,13 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   of your own serves the element, give it a `zeebe:taskDefinition` naming that worker's job type and the check
   passes over it. A BPMN process none of your classes claims is only named, in one WARN per process, and the
   boot goes on: such a model reaches the cluster because of the file it sits in, and there is nothing in it for
-  you to change. Both messages say how many tasks are open on the elements right now, and a cluster which is not
-  up yet costs you that count. For a search which finds both shapes, look for `bpmn:userTask` elements whose
+  you to change. Both messages say how many tasks are open on the elements right now. That number comes from the
+  cluster's index: it counts the jobs of the element's job type which the index has not seen end yet, so it falls
+  to zero as the tasks are worked off. The plain total of that search never did, because the index keeps a job
+  after it is over. The number is near rather than exact, because an exporter feeds the index and the index runs
+  behind the engine, so a task which finished a moment ago can still be counted and one which opened a moment ago
+  can still be missing. A cluster which is not up yet costs you the number altogether, and the message says that
+  instead of writing a zero. For a search which finds both shapes, look for `bpmn:userTask` elements whose
   extension elements hold no `zeebe:userTask`.
 - **Message subscriptions are injected.** Camunda 8 correlates by a correlation key which the model has to point
   at, so at deployment the adapter injects the expression `=<aggregate-ID variable>` into every message
