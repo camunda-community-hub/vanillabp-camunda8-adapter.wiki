@@ -204,11 +204,28 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
 | Element | What names the task definition | Notes |
 |---|---|---|
 | service, send, business-rule and script task | the **`zeebe:taskDefinition` type** | set *Task definition → Type* to the `@WorkflowTask` method's task definition, which defaults to the method name |
-| user task | the **EXTERNAL form reference** of a Camunda-managed user task (`zeebe:userTask`) | the convention of VanillaBP 1 since its release 1.7.0, which is where the external reference replaced the older `formKey` of a job-worker user task; the adapter adds the lifecycle listeners itself, and it warns at deployment about a user task still modelled the older way, which it does not serve |
+| user task | the **EXTERNAL form reference** of a Camunda-managed user task (`zeebe:userTask`) | the convention of VanillaBP 1 since its release 1.7.0, which is where the external reference replaced the older `formKey` of a job-worker user task; the adapter adds the lifecycle listeners itself, and a user task still modelled the older way is not served, see below |
 | message catch event, message boundary event, receive task | the message name | **no `zeebe:subscription` correlation key has to be modelled**, see below |
 | message start event | the message name | `startWorkflowByMessage` publishes with an empty correlation key |
 | ad-hoc subprocess | nothing your application owns | the element is not a task of yours and gets no `@WorkflowTask` method; the activities inside it carry their own task definitions and are wired like any other task, and which of them run is decided by `zeebe:adHoc activeElementsCollection`, see below |
 
+- **A user task the way version 1 modelled it is not served, and your application says so at boot.** Up to its
+  release 1.6.3 VanillaBP modelled a user task as a plain BPMN user task carrying a `formKey`, and a user task
+  carrying no `zeebe:userTask` at all is the same thing to the cluster: it hands out a job of
+  `io.camunda.zeebe:userTask`, and this version opens no worker on that job type. A workflow which reaches such
+  an element stands there until the job's retries are used up, nothing tells your application about the task,
+  and `completeUserTask` cannot answer it, because the id such a task hands out is a job key while the cluster
+  expects a user-task key. So the deployment refuses a BPMN process which one of your `@WorkflowService` classes
+  claims and which carries such an element. That class says your application serves the process, and this
+  element is where that stops being true. The message names the process, the elements, which of the two shapes
+  each of them is, and the two ways out: make the user task a Camunda-managed one whose external form reference
+  names the task definition of your `@WorkflowTask` method, or take the element out of the model. Where a worker
+  of your own serves the element, give it a `zeebe:taskDefinition` naming that worker's job type and the check
+  passes over it. A BPMN process none of your classes claims is only named, in one WARN per process, and the
+  boot goes on: such a model reaches the cluster because of the file it sits in, and there is nothing in it for
+  you to change. Both messages say how many tasks are open on the elements right now, and a cluster which is not
+  up yet costs you that count. For a search which finds both shapes, look for `bpmn:userTask` elements whose
+  extension elements hold no `zeebe:userTask`.
 - **Message subscriptions are injected.** Camunda 8 correlates by a correlation key which the model has to point
   at, so at deployment the adapter injects the expression `=<aggregate-ID variable>` into every message
   subscription lacking one. An expression you modelled yourself stays untouched, which is why version-1 models

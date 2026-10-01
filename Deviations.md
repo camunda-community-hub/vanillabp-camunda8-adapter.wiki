@@ -24,6 +24,7 @@ like in VanillaBP.
 1. [A delivery can be late when its activation is lost on the way](#a-delivery-can-be-late-when-its-activation-is-lost-on-the-way)
 1. [An element another runtime serves is not checked](#an-element-another-runtime-serves-is-not-checked)
 1. [The job worker flavour of an ad-hoc subprocess is not served](#the-job-worker-flavour-of-an-ad-hoc-subprocess-is-not-served)
+1. [A user task a job worker serves is not served, and refused where you claim the process](#a-user-task-a-job-worker-serves-is-not-served-and-refused-where-you-claim-the-process)
 1. [A native image decodes gzip and deflate only](#a-native-image-decodes-gzip-and-deflate-only)
 1. [Compensation handlers run in no fixed order](#compensation-handlers-run-in-no-fixed-order)
 1. [A standard loop is ignored rather than refused](#a-standard-loop-is-ignored-rather-than-refused)
@@ -385,6 +386,26 @@ the aggregate attribute that expression reads, or leave the element to a runtime
 carrying a `zeebe:modelerTemplate` is silently left alone, because that is exactly what the Camunda AI agent is and
 a connector runtime owns its job type.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#ad-hoc-subprocesses)
+
+## A user task a job worker serves is not served, and refused where you claim the process
+
+Camunda 8 knows two kinds of user task. A Camunda-managed one carries `zeebe:userTask`, and that is the one this
+adapter serves, see [the BPMN model](Configuration#the-bpmn-model-for-camunda-8). The other kind is a plain BPMN
+user task, which the cluster serves with a job of `io.camunda.zeebe:userTask`. VanillaBP 1 modelled exactly that up
+to its release 1.6.3 and read the task definition off the `formKey`; this version opens no worker on that job type,
+and a user task carrying no `zeebe:userTask` is the same element whether or not it carries a `formKey`.
+
+What such an element costs you is the whole task. A workflow which reaches it stands there until the job's retries
+are used up, no notification arrives when the task is created or canceled, and `completeUserTask` cannot complete
+it, because the id such a task hands out is a job key while the cluster expects a user-task key.
+
+So a BPMN process one of your `@WorkflowService` classes claims and which carries such an element does not deploy.
+Your application does not start, and the message names the process, the elements, the shape each of them is
+modelled in and the two ways out. A process none of your classes claims is only named, in one WARN per process:
+that model reaches the cluster because of the file it sits in, and whoever owns it may serve such a job with a
+worker of their own. Where that worker is yours, give the element a `zeebe:taskDefinition` naming its job type and
+the check passes over it.
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#task-processing)
 
 ## A native image decodes gzip and deflate only
 
