@@ -669,6 +669,14 @@ caller's model, so it does not know what the entry means and drops it rather tha
 the called process works on a workflow aggregate of its own, which is not decomposition but a business case of its
 own. A DEBUG line names the caller in both cases.
 
+Leave the name `vanillabpMiParents` alone in your own models and code. Nothing stops you from writing it: a start
+variable, an output mapping or an attribute of your workflow aggregate can all carry that name, and the cluster
+does not object. What it costs is the chain. Where the value is a text, the cluster's `append` results in `null`
+and every iteration below that point is gone, with no incident anywhere. Where it is a list of your own entries,
+the adapter leaves those entries out and keeps its own. Nothing of this reaches your `@WorkflowTask` as an
+exception, and a task then reports no iteration rather than a wrong one. An input mapping of that name is refused
+while deploying, which is the one case the adapter can see.
+
 The variable counts against the cluster's message size limit, and the adapter cannot catch that: it arrives as an
 incident on the call activity rather than as a refused deployment. There is a lot of room. Three levels carrying
 1 KB items cost about 3.3 KB, while the limit bites somewhere above a megabyte of chain. What gets expensive is the
