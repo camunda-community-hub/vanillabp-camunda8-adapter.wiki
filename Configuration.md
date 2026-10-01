@@ -625,38 +625,55 @@ one, two workflow modules address the very same processes and jobs and nothing s
 
 ### A called process named by an expression
 
-`use-prefix` is transparent everywhere but here. Where a call activity names the process it calls with a static id,
-the adapter rewrites that id together with the process it points at and nothing changes for you. Where it names it
-with a FEEL expression, the expression is left exactly as you wrote it, and then it has to produce the prefixed id
-itself:
+`use-prefix` is transparent here as well, and it takes a detour to stay that way. Where a call activity names the
+process it calls with a static id, the adapter rewrites that id together with the process it points at. Where it
+names it with a FEEL expression, the prefix cannot go in front of the expression, so it goes INSIDE it:
 
 ```xml
 <!-- what you model -->
 <zeebe:calledElement processId="=whichProcess" />
 
-<!-- what the expression has to yield in workflow module 'loan-approval' -->
-<zeebe:calledElement processId="=&quot;loan-approval__&quot; + whichProcess" />
+<!-- what is deployed in workflow module 'loan-approval' -->
+<zeebe:calledElement processId="=&quot;loan-approval__&quot; + string(whichProcess)" />
 ```
 
-The reason is that a FEEL expression takes up the whole attribute. A prefix written in front of it becomes part of
-the expression's text rather than part of the id it yields, and `loan-approval__=whichProcess` names no process and
-parses as no expression either. The alternative would be for the adapter to rewrite your FEEL, and not every
-expression survives having a concatenation wrapped around it, so it leaves yours alone. The decision id of a
-business rule task (`zeebe:calledDecision`) is left alone for the same reason.
+Your expression keeps yielding the plain id your own model declares. There is nothing to change in your model and
+nothing to change in your code, which is the point: the same model runs on a BPMS which needs no prefix at all.
+The decision id of a business rule task (`zeebe:calledDecision`) is rewritten the same way.
 
-You do not have to search your models for these elements. Every boot names them:
+The reason for the detour is that a FEEL expression takes up the whole attribute. A prefix written in front of it
+becomes part of the expression's text rather than part of the id it yields, and `loan-approval__=whichProcess`
+names no process and parses as no expression either.
+
+**One model does not boot: an expression which composes the prefix itself.** It would be given a second one, the
+cluster would be asked for `loan-approval__loan-approval__PaymentHandling`, and the call would fail the moment a
+workflow reached the element. The boot ends instead and names the file, the element and the expression to take the
+prefix out of.
+
+What the rewrite costs you is worth knowing before you read a message about it. Camunda 8 parses the FEEL of a
+model while it deploys it, so a syntax error in your own part refuses the deployment, and the cluster's answer
+quotes the whole framed expression and counts its column from the opening quote rather than from your text:
 
 ```
-Camunda8[camunda8]: 1 call activity(ies) of BPMN process 'LoanApproval' (workflow module 'loan-approval') name the
-process they call by a FEEL expression: 'Activity_CallTheOtherProcess'. Name-clash avoidance 'use-prefix' ...
-deploys every process of this workflow module under a prefix, and a prefix cannot be written in front of an
-expression ...
+- ERROR: failed to parse expression '"loan-approval__" + string(whichProcess +)': Expected (binaryComparison |
+  between | instanceOf | in | "and" | "or" | end-of-input):1:27, found "(whichProc"
 ```
 
-Where your expression already yields a prefixed id there is nothing to do, and the warning stays anyway, because the
-adapter cannot evaluate your FEEL to find out. Where it does not, the call fails the moment a workflow reaches the
-element: the plain id names no process on the cluster. Under `by-adapter` and `none` no id carries a prefix, so
-there is nothing to say and nothing is said.
+Without the frame the same error reads `:1:14`. A refused deployment of a prefixed workflow module therefore says
+what such a quote includes and names the elements it can be about. The same frame shows up where your expression
+yields `null`, together with the name of the variable it could not read:
+
+```
+Expected result of the expression '"loan-approval__" + string(whichProcess)' to be 'STRING', but was 'NULL'.
+The evaluation reported the following warnings:
+[NO_VARIABLE_FOUND] No variable found with name 'whichProcess'
+[INVALID_TYPE] Can't add 'null' to '"loan-approval__"'
+```
+
+That second message is why the prefix is joined with `+` rather than with `string join`: `string join` swallows the
+`null` and the cluster then asks for the bare prefix, naming neither the variable nor what was missing.
+
+Under `by-adapter` and `none` no id carries a prefix, so nothing is rewritten and nothing is said.
 
 #### What such a call activity tells the process it reaches
 
