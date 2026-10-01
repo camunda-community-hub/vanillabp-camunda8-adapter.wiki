@@ -25,6 +25,7 @@ like in VanillaBP.
 1. [An element another runtime serves is not checked](#an-element-another-runtime-serves-is-not-checked)
 1. [The job worker flavour of an ad-hoc subprocess is not served](#the-job-worker-flavour-of-an-ad-hoc-subprocess-is-not-served)
 1. [A user task a job worker serves is not served, and refused where you claim the process](#a-user-task-a-job-worker-serves-is-not-served-and-refused-where-you-claim-the-process)
+1. [A job type written as an expression is refused where you claim the process](#a-job-type-written-as-an-expression-is-refused-where-you-claim-the-process)
 1. [A native image decodes gzip and deflate only](#a-native-image-decodes-gzip-and-deflate-only)
 1. [Compensation handlers run in no fixed order](#compensation-handlers-run-in-no-fixed-order)
 1. [A standard loop is ignored rather than refused](#a-standard-loop-is-ignored-rather-than-refused)
@@ -437,6 +438,34 @@ One element carries the shape and is still none of this. Give the element a `zee
 type of a worker of YOURS, and the check passes over it: the element is then yours to serve, so VanillaBP notifies
 nobody about it and completes nothing of it, and it is no user task of VanillaBP's any more.
 [Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#task-processing)
+
+## A job type written as an expression is refused where you claim the process
+
+Camunda 8 lets your model write a FEEL expression where a name belongs, and a job type is one of
+those places: the `type` of a `zeebe:taskDefinition` and the `type` of a listener you modelled may
+both start with `=`. Neither of them may here, see
+[the BPMN model](Configuration#the-bpmn-model-for-camunda-8).
+
+A job type is the name a worker subscribes to. VanillaBP opens one worker per job type it reads out
+of your model and subscribes exactly the string the model says, so an expression there leaves the
+element to nobody. The cluster evaluates such a job type and creates the job under what the
+expression yields, while the worker waits for the expression; and even where a place is one Camunda
+does not evaluate, no `@WorkflowTask` method can be named after an expression. A workflow reaches
+the element and stands there, and the job ends in an incident once its retries are used up.
+
+So a BPMN process one of your `@WorkflowService` classes claims and which names a job type this way
+does not deploy. Your application does not start, and the message names the attribute, the element
+and the expression you typed, which is the expression as you typed it rather than the one
+`use-prefix` composes out of it. A process none of your classes claims earns one WARN per process
+instead, for the reason every unclaimed process keeps one: that model reaches the cluster because of
+the file it sits in.
+
+The two ways out are in the message. Write a job type which is a fixed name and a `@WorkflowTask`
+method of that name, and let the method branch on the workflow aggregate it is handed where the work
+differs from workflow to workflow, which is where the data your expression reads comes from anyway.
+Or leave the element to the runtime which does serve it: give the ELEMENT a `zeebe:modelerTemplate`
+and allow such elements, after which nothing here asks about its job type.
+[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#a-job-type-has-to-be-a-name-not-an-expression)
 
 ## A native image decodes gzip and deflate only
 

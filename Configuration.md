@@ -209,6 +209,19 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
 | message start event | the message name | `startWorkflowByMessage` publishes with an empty correlation key |
 | ad-hoc subprocess | nothing your application owns | the element is not a task of yours and gets no `@WorkflowTask` method; the activities inside it carry their own task definitions and are wired like any other task, and which of them run is decided by `zeebe:adHoc activeElementsCollection`, see below |
 
+- **A job type has to be a name, and your application says so at boot where it is an expression.** Camunda 8 lets
+  you write a FEEL expression where a name belongs, and a job type is one of those places: the `type` of a
+  `zeebe:taskDefinition` and the `type` of a listener you modelled may both start with `=`. Neither of them may
+  here. A job type is the name a worker subscribes to, VanillaBP opens one worker per job type it reads out of
+  your model, and it subscribes exactly the string the model says. The cluster evaluates such a job type and
+  creates the job under what the expression yields, so the worker waits for a name no job ever carries; and for a
+  place Camunda does not evaluate, no `@WorkflowTask` method can be named after an expression either. So a BPMN
+  process which one of your `@WorkflowService` classes claims and which names a job type this way does not deploy,
+  and the message names the attribute, the element and the expression you typed. Write a fixed name and a
+  `@WorkflowTask` method of that name, and let the method branch on the workflow aggregate it is handed where the
+  work differs from workflow to workflow. Where another runtime answers that job, give the ELEMENT a
+  `zeebe:modelerTemplate` and allow such elements, see below: nothing here asks about its job type then. A BPMN
+  process none of your classes claims is only named, in one WARN per process, and the boot goes on.
 - **A user task the way version 1 modelled it is not accepted, and your application says so at boot.** Up to its
   release 1.6.3 VanillaBP modelled a user task as a plain BPMN user task carrying a `formKey`. A user task without
   `zeebe:userTask` is a user task a JOB WORKER serves, and this adapter takes a user task only where the cluster
