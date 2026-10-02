@@ -75,6 +75,14 @@ Since VanillaBP 2 the platform looks at the TYPE of every value which travels, w
 
 The platform asks this adapter what Camunda 8 does with a type. A text, a boolean, an enum and the numbers a JSON value carries survive. A `BigDecimal` and a `BigInteger` are reported as changed in both directions, because the broker holds a number and not the way it was written: `120.50` comes back as `120.5`. Everything else is answered with "cannot say", which costs a warning and never a failed start. That matters here more than anywhere else: what a cluster really does with a value shows in a round trip through a running cluster, and an application whose cluster is unreachable while it boots still has to boot.
 
+The same check has a second half, and that one is about the expressions in your models rather than the values which travel. Camunda 8 evaluates FEEL, and FEEL marks an expression with a leading `=`. Everything after the sign is the expression, and a value without it is a value, so a timer written as `PT1H` and a collection written as a JSON list are reported not at all.
+
+The adapter reads the places this cluster has: the condition of a sequence flow, the definition of a timer, the collection and the completion condition of a multi-instance element, and the correlation key of a message. The correlation key is the one place Camunda 7 has not got, because this cluster correlates a message by a value the model names. Each one goes to the core with the element it sits in and the text FEEL evaluates, and the core says what it costs. An expression walking a path or calling a function is warned about, one which computes is noticed, and one which names a single variable is what VanillaBP recommends and is quoted nowhere. A process whose expressions are all of that last kind says nothing at all. The pattern the message asks for is [Decoupling BPMN from the data model](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#decoupling-bpmn-from-the-data-model), and `accept-expressions-in-the-model` is how you say that a process means its expressions the way they are written.
+
+What names a target rather than reading data is left out: the job type of a task, the process of a call activity, the decision of a business rule task and the form of a user task. The cluster resolves those for itself, and a getter on the workflow aggregate is no answer for them.
+
+What the check reads is the model this version of your application deploys, read before the adapter writes anything of its own into it. The cluster still holds the older versions, and workflows are still running on them, but those models are not read for this: a model in the cluster cannot be edited any more, so a message about it would ask for work nobody can do.
+
 ## What your application can say about it
 
 Nothing, on purpose, and it is worth knowing why before you go looking for the property.
