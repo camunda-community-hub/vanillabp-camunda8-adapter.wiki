@@ -678,6 +678,10 @@ type is scoped by its BPMN process as well, so its frame carries the longer pref
 <zeebe:taskDefinition type="=&quot;loan-approval__LoanApproval__&quot; + string(whichOne)" />
 ```
 
+A job type written as an expression only gets that far in a BPMN process none of your `@WorkflowService`
+classes claims. In a process they claim it does not deploy, and your boot says so, which is
+[the BPMN model for Camunda 8](#the-bpmn-model-for-camunda-8).
+
 The rule is not asked whether Camunda 8 evaluates an expression at that place today. Such a list would age with
 every Camunda release, while the rule cannot be wrong: where no expression is evaluated, a value of yours starting
 with `=` does not appear, and where Camunda learns to evaluate one, nothing changes for you.
