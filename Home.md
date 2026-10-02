@@ -227,9 +227,30 @@ which it never changes on its own.
 ```
 
 All three lines take bugfixes. 8.10 is where new features land, and 8.8 and 8.9 take fixes for as long as they
-are carried. A line does not end on the day the next minor goes GA: Camunda supports 8.8 until April 2027, and
-ending the line would mean asking a cluster which is still in support to upgrade before it can have the next
-fix.
+are carried.
+
+A line is carried as long as Camunda keeps its minor in standard maintenance, and it ends on that date and not
+earlier [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#60-a-bugfix-line-ends-when-camunda-stops-maintaining-its-minor-and-not-before).
+The date is Camunda's own, published per minor in its
+[release policy](https://docs.camunda.io/docs/reference/announcements-release-notes/release-policy/), so while
+Camunda still fixes your cluster this adapter still gets fixes for it:
+
+| Line | Carried until |
+|---|---|
+| 8.8 | 13 April 2027 |
+| 8.9 | 12 October 2027 |
+| 8.10 | 11 April 2028 |
+
+A line therefore does not end on the day the next minor goes GA. Ending it then would ask a cluster which is
+still in support to upgrade before it can have the next fix. Camunda maintains a minor for 18 months and
+releases one every six months, so three of its minors are in maintenance at any moment.
+
+Your line gets its last release before its date. Nothing new is published for it afterwards, while what was
+published stays in the registry, so a build which pins it keeps resolving. The date is the one to plan your
+cluster upgrade against.
+
+Which lines exist is a different question. A minor Camunda maintains does not have to have a line here, so read
+the table under [which release line to use](#which-release-line-to-use) for the lines there are today.
 
 There is no preview line at the moment. One exists while Camunda publishes pre-releases of the next minor, so
 that a feature only the new cluster can do is available before that cluster is GA, and it is published as a
