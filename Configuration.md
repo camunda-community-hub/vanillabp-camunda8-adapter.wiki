@@ -206,7 +206,7 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
 | service, send, business-rule and script task | the **`zeebe:taskDefinition` type** | set *Task definition → Type* to the `@WorkflowTask` method's task definition, which defaults to the method name |
 | user task | the **EXTERNAL form reference** of a Camunda-managed user task (`zeebe:userTask`) | the convention of VanillaBP 1 since its release 1.7.0, which is where the external reference replaced the older `formKey` of a job-worker user task; the adapter adds the lifecycle listeners itself, and a user task still modelled the older way is not accepted, see below |
 | message catch event, message boundary event, receive task | the message name | **no `zeebe:subscription` correlation key has to be modelled**, see below |
-| message start event | the message name | `startWorkflowByMessage` publishes with an empty correlation key |
+| message start event | the message name | `startWorkflowByMessage` publishes with an empty correlation key, and only a message which starts the process of the calling `ProcessService` is accepted, see below |
 | ad-hoc subprocess | nothing your application owns | the element is not a task of yours and gets no `@WorkflowTask` method; the activities inside it carry their own task definitions and are wired like any other task, and which of them run is decided by `zeebe:adHoc activeElementsCollection`, see below |
 
 - **A job type has to be a name, and your application says so at boot where it is an expression.** Camunda 8 lets
@@ -364,9 +364,18 @@ expects of the model [(why)](https://github.com/vanillabp/camunda8-adapter/blob/
   counts. Reading the cluster happens once and is kept; where it cannot be read at all, the declared names are
   unknown rather than absent and the check stays silent. A missing SUBSCRIPTION is deliberately not an error: the
   cluster buffers a published message for its time-to-live, so a workflow reaching its catch event later still
-  gets it. `sendSignal` and `startWorkflowByMessage` carry no such check on this adapter, while the Camunda 7
-  adapter checks a start by message against its engine - an asymmetry between the two, written down rather than
-  closed quietly.
+  gets it. `sendSignal` carries no such check on this adapter.
+- **A message passed to `startWorkflowByMessage` has to start the process of that `ProcessService`.** At boot,
+  the adapter tells VanillaBP the names of the messages on the start events of each process it deploys. A message
+  start event inside an event subprocess does not count, because it starts no workflow. VanillaBP then refuses a
+  message which does not start the process of the calling `ProcessService` before your transaction commits, and
+  the exception names the messages which do. VanillaBP 1 published the message, and any process which knew it
+  started.
+
+  This check is the only thing which stops such a start on Camunda 8. Publishing a message names no process, so
+  the cluster starts every process whose start event waits for that message. Where one message start event of a
+  process names its message by a FEEL expression (a name starting with `=`), the adapter cannot know the name at
+  boot. It then says nothing about that process, VanillaBP does not check it, and the boot tells you so once.
 - **A call activity used for decomposition passes the iteration on.** Where the called process is declared as a
   `secondaryBpmnProcesses` of the same workflow aggregate, a task in it is told the iterations its call activity
   sits in, `@MultiInstanceElement` and its siblings naming the BPMN id of the element in the CALLING process. The
