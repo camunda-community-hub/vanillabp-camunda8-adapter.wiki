@@ -119,6 +119,9 @@ first thing to look at where a message never arrives. The adapter does not get t
 cluster whether it answers searches at all before it deploys anything, and a cluster which does not is refused
 there.
 
+What happens to all of these while the secondary storage is down or the exporter stands still is on
+[When the read model fails](When-the-read-model-fails).
+
 ## What the adapter never calls
 
 No instance is cancelled or migrated by this adapter, no decision is evaluated, no topology or status request is
