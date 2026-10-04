@@ -101,7 +101,7 @@ instances, process definitions, jobs, user tasks, element instances and incident
 | What VanillaBP does | Client call | When |
 |---|---|---|
 | Find the workflow belonging to a workflow aggregate | `newProcessInstanceSearchRequest` | before an operation on an existing workflow and before re-dispatching a start whose outcome is unclear, where VanillaBP did not write down the start of that workflow or the cluster is shared by several adapter ids; and for the viewer |
-| Find the scope a task runs in, so a pushed value does not leak into sibling branches | `newElementInstanceSearchRequest`, `newJobSearchRequest` | `aggregateChanged` with a task id |
+| Find the scope a task runs in, so a pushed value does not leak into sibling branches | `newElementInstanceSearchRequest`, `newJobSearchRequest`, `newUserTaskSearchRequest`, `newUserTaskVariableSearchRequest` | `aggregateChanged` with a task id, unless the task runs directly in its process and VanillaBP wrote down its process instance when it handed you the task |
 | Ask which versions of a process the cluster holds, deleted definitions excluded | `newProcessDefinitionSearchRequest` | version tags in `@WorkflowTask(version = ...)`, and the [check of older versions](Configuration#the-versions-this-cluster-still-holds) |
 | Read the model of a version this application did not deploy | `newProcessDefinitionGetXmlRequest` | the same check, the judgements of what a held version starts on and forks into, and the viewer showing an older definition; the definition key it needs comes from the search above |
 | Read elements and open incidents of a workflow | `newElementInstanceSearchRequest`, `newIncidentsByProcessInstanceSearchRequest` | the viewer's history |

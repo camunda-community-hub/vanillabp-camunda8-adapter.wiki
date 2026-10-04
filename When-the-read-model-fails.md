@@ -37,11 +37,14 @@ starts a workflow, and for those workflows it asks the engine by that key instea
 need the read model either, for a workflow your application started:
 
 - `correlateMessage`;
-- `aggregateChanged` without a task id.
+- `aggregateChanged` without a task id;
+- `aggregateChanged` with the id of a task which runs directly in its process, where the task is a user task or a
+  service task your method left open. VanillaBP wrote down the process instance of that task when it handed you the
+  task.
 
 VanillaBP still searches before:
 
-- `aggregateChanged` with a task id, to find the scope the task runs in;
+- `aggregateChanged` with a task id, where the task runs in a subprocess, to find the scope it runs in;
 - `correlateMessage` and `aggregateChanged` on a cluster which several adapter ids of your application share, see
   [Cluster APIs](Cluster-APIs). There a key does not say which adapter id the workflow belongs to;
 - the viewer and history API, and the question an extension such as the Business Cockpit asks about where a
@@ -100,9 +103,12 @@ dropped. Only a workflow without such a row, one VanillaBP did not see start, st
 `WorkflowNotFoundException` on a node which knows nothing about it. Repeating the call once the exporter has caught
 up works.
 
-**A push into the scope of a task.** `aggregateChanged(aggregate, taskId)` also has to find the scope the task runs
-in, and the read model does not know a task created after the exporter stopped. The adapter then asks the engine
-whether the task is still there. If it is, the push is planned again, and your log shows
+**A push into the scope of a task.** `aggregateChanged(aggregate, taskId)` writes into the scope the task runs in.
+For a task directly in its process that is the process instance, and the push is written while the exporter still
+stands. For a task in a subprocess the adapter has to find the scope, and the read model does not know a task
+created after the exporter stopped. For a task your application holds open, a user task or a service task your
+method left open, the adapter then asks the engine whether the task is still there. If it is, the push is planned
+again, and your log shows
 
 ```
 the cluster still holds task '...' of aggregate '...', but its query API does not report the scope the task runs \ 
@@ -111,7 +117,10 @@ in. The push of the changed aggregate is repeated.
 
 as part of the `cannot run yet` line above. Once the exporter has caught up, the value lands in the scope of the
 task. Only a task the engine no longer holds is skipped, with `task '...' of aggregate '...' is completed -
-skipping the push`. Measured with the exporter paused for five minutes: 20 workflows reached their task during the
+skipping the push`. The engine is not asked about any other task, because the question would shorten the lock of a
+job your method may be working on. Such a push is planned again until the read model knows the task, and the line
+says `The engine is not asked`. If that line does not stop after the exporter caught up, check the task id your
+application passed. Measured with the exporter paused for five minutes: 20 workflows reached their task during the
 pause, and all 20 pushes arrived after it.
 
 **What comes back on its own, and what does not.** Planned entries are asked again every ten seconds, the
