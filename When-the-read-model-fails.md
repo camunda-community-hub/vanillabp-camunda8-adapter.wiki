@@ -32,10 +32,18 @@ commands as well. So these keep running whatever happens to the storage:
 - `completeTask`, `cancelTask` and `completeUserTask`.
 
 What needs the read model is finding a workflow by its aggregate. Camunda 8 has no command which answers "which
-process instance carries this aggregate", so VanillaBP searches. That search runs before:
+process instance carries this aggregate". But VanillaBP writes down the process instance key when your application
+starts a workflow, and for those workflows it asks the engine by that key instead of searching. So these do not
+need the read model either, for a workflow your application started:
 
 - `correlateMessage`;
-- `aggregateChanged`, both with and without a task id;
+- `aggregateChanged` without a task id.
+
+VanillaBP still searches before:
+
+- `aggregateChanged` with a task id, to find the scope the task runs in;
+- `correlateMessage` and `aggregateChanged` on a cluster which several adapter ids of your application share, see
+  [Cluster APIs](Cluster-APIs). There a key does not say which adapter id the workflow belongs to;
 - the viewer and history API, and the question an extension such as the Business Cockpit asks about where a
   workflow lives.
 
@@ -52,10 +60,11 @@ component `rdbmsStatus` as `DOWN`, while readiness and liveness stay `UP`, so an
 cluster for it. Your log shows `could not determine awareness of the workflow of aggregate ... reporting
 BPMS_UNAVAILABLE`.
 
-**What your code sees.** `correlateMessage` and `aggregateChanged` throw an `IllegalStateException` saying the BPMS
-is unavailable, after those ten seconds. Your transaction rolls back and nothing was planned. Your code, or whoever
-called it, repeats the call later. While it waits, the call holds its database connection for those ten seconds,
-so a burst of such calls can empty your connection pool. That comes back by itself when the storage does.
+**What your code sees.** Where `correlateMessage` and `aggregateChanged` still search (see the first section), they
+throw an `IllegalStateException` saying the BPMS is unavailable, after those ten seconds. Your transaction rolls
+back and nothing was planned. Your code, or whoever called it, repeats the call later. While it waits, the call
+holds its database connection for those ten seconds, so a burst of such calls can empty your connection pool. That
+comes back by itself when the storage does.
 
 **What comes back on its own.** Everything that was already planned. An outbox entry which needs a search is
 repeated at the growing distance of the outbox and goes through once the storage answers. Twelve minutes cost at
@@ -75,13 +84,21 @@ after the exporter stopped is unknown, and one which ended since then still look
 Phase two (AGGREGATE_CHANGED) ... cannot run yet - the outbox entry '...' is dispatched again in PT10S (12 of 50 attempts used)
 ```
 
-once for every planned `correlateMessage` and `aggregateChanged` whose workflow is newer than the exporter's last
-write. That line is your alarm. The cluster's own health stays `UP` throughout.
+once for every planned call which still searches and whose workflow is newer than the exporter's last write. That
+line is your alarm. The cluster's own health stays `UP` throughout.
 
-**What your code sees.** For a workflow this node started or got a task of, `correlateMessage` and
-`aggregateChanged` are accepted and planned, because VanillaBP remembers that the workflow exists. For a workflow
-this node knows nothing about, for instance after a restart or on another node, they throw
-`WorkflowNotFoundException`, although the workflow runs. Repeating the call once the exporter has caught up works.
+**What your code sees.** `correlateMessage` and `aggregateChanged` are accepted for a workflow your application
+started, on every node, also after a restart. VanillaBP reads the row it wrote when the workflow started, which
+names the adapter and the process instance key, and asks the engine by that key. The engine answers in
+milliseconds, so the call does not wait for the read model in your transaction. The message and a push without a
+task id are delivered while the exporter still stands. The test `Camunda8AnOperationWithoutTheReadModelIT` holds
+this: it pauses the exporter, makes the node forget what it remembered about the workflow, and both calls arrive.
+
+On a cluster which several adapter ids share, VanillaBP searches instead of asking by key. The row still tells it
+that the workflow exists, so the call is planned and repeated until the exporter has caught up, and it is not
+dropped. Only a workflow without such a row, one VanillaBP did not see start, still gets a
+`WorkflowNotFoundException` on a node which knows nothing about it. Repeating the call once the exporter has caught
+up works.
 
 **A push into the scope of a task.** `aggregateChanged(aggregate, taskId)` also has to find the scope the task runs
 in, and the read model does not know a task created after the exporter stopped. The adapter then asks the engine
@@ -117,25 +134,26 @@ pod until its next start: the report about the older versions the cluster holds,
 nobody serves. A version tag in `@WorkflowTask(version = ...)` is looked up again the first time a task asks for
 it.
 
-What a restart costs is what the pod forgets. VanillaBP remembers in memory which workflows it started, and that
-memory is what turns "the search does not know it" into "the search does not know it yet". After a restart during
-a stopped exporter, the new pod does not have it. In the measurement, every planned `aggregateChanged` waiting at
-that moment, 480 entries, was taken for a workflow that no longer exists and dropped with
+A restart no longer costs planned work. VanillaBP used to rely only on its memory of which workflows it started,
+to tell "the search does not know it" from "the search does not know it yet", and a new pod does not have that
+memory. In the measurement of the older version, every planned `aggregateChanged` waiting at that moment, 480
+entries, was taken for a workflow that no longer exists and dropped with
 
 ```
 Skipped phase two of pushing the changed aggregate ... no configured BPMS knows it any more (a stale outbox entry ...); the entry is consumed
 ```
 
-That is lost work, and it is the second gap below. A restart during a storage outage did no such harm, because
-there the search fails instead of answering "unknown".
+Now VanillaBP reads the row it wrote when the workflow started, which survives a restart, and asks the engine by
+the process instance key in it. A restart during a storage outage did no harm in either version, because there the
+search fails instead of answering "unknown".
 
 ## What to do and what to leave alone
 
 - **Watch the exporter, not only the storage.** A stopped exporter does not show up as an error anywhere in the
   cluster. In your application it shows up as `cannot run yet` lines with a growing attempt count, and as
   `vanillabp.outbox.pending` rising. Alert on `vanillabp.outbox.blocked` as well.
-- **Do not restart your application pods while the exporter stands still**, unless you have to. With the storage
-  down a restart is harmless; with a stopped exporter it drops planned work (see above).
+- **Restarting your application pods is harmless** in both outages, for the workflows your application started
+  (see above).
 - **Repeat what failed.** `correlateMessage` and `aggregateChanged` which threw during the outage were never
   planned. Repeat them once the read model is back. A `WorkflowNotFoundException` during a stopped exporter does
   not mean the workflow is gone.
@@ -152,11 +170,11 @@ there the search fails instead of answering "unknown".
 
 ## What does not recover on its own yet
 
-These are measured gaps of the current version. Each has a story of its own.
+These are the known gaps of the current version.
 
 1. **An entry waiting for a stopped exporter is blocked after about eight minutes.** It needs a hand to reopen
    it.
-1. **A restart, or a second node, during a stopped exporter drops planned `aggregateChanged` and
-   `correlateMessage` entries** of workflows the exporter has not written yet, and the same node answers
-   `WorkflowNotFoundException` for them. The fix is to read the start of a workflow which VanillaBP already writes
-   down, instead of relying on memory.
+1. **A workflow VanillaBP did not see start**, for example one started by another application, has no row which
+   names its adapter. For such a workflow a node
+   which knows nothing about it, after a restart or a second node, answers `WorkflowNotFoundException` while the
+   exporter stands still, and drops a planned entry as stale.
