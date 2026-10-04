@@ -5,7 +5,7 @@ then, what you do and what you leave alone.
 
 The short version: the engine keeps working through both, and so does every service task, user task, timer and
 start. What suffers are the operations which have to find a workflow first. Most of them come back on their own.
-Three cases do not yet, and the list at the end of this page names them.
+Two cases do not yet, and the list at the end of this page names them.
 
 1. [What needs the read model and what does not](#what-needs-the-read-model-and-what-does-not)<br>
    Which of your calls search, and which only talk to the engine.
@@ -83,6 +83,20 @@ write. That line is your alarm. The cluster's own health stays `UP` throughout.
 this node knows nothing about, for instance after a restart or on another node, they throw
 `WorkflowNotFoundException`, although the workflow runs. Repeating the call once the exporter has caught up works.
 
+**A push into the scope of a task.** `aggregateChanged(aggregate, taskId)` also has to find the scope the task runs
+in, and the read model does not know a task created after the exporter stopped. The adapter then asks the engine
+whether the task is still there. If it is, the push is planned again, and your log shows
+
+```
+the cluster still holds task '...' of aggregate '...', but its query API does not report the scope the task runs \ 
+in. The push of the changed aggregate is repeated.
+```
+
+as part of the `cannot run yet` line above. Once the exporter has caught up, the value lands in the scope of the
+task. Only a task the engine no longer holds is skipped, with `task '...' of aggregate '...' is completed -
+skipping the push`. Measured with the exporter paused for five minutes: 20 workflows reached their task during the
+pause, and all 20 pushes arrived after it.
+
 **What comes back on its own, and what does not.** Planned entries are asked again every ten seconds, the
 `workflow-visibility-timeout`. Each of those counts as one attempt, so an entry gives up after about eight minutes
 and is blocked: in the measurement the first entry was blocked eight minutes and eleven seconds after the exporter
@@ -146,8 +160,3 @@ These are measured gaps of the current version. Each has a story of its own.
    `correlateMessage` entries** of workflows the exporter has not written yet, and the same node answers
    `WorkflowNotFoundException` for them. The fix is to read the start of a workflow which VanillaBP already writes
    down, instead of relying on memory.
-1. **A task-scoped `aggregateChanged` for a task created while the exporter stands still is dropped** after the
-   `workflow-visibility-timeout`, with the warning `the scope of task ... was not found within PT10S - skipping the
-   push`. In the measurement this hit all 20 workflows which were started before the exporter stopped and reached
-   their task after it. The workflow goes on with the values it had, so repeat such a push once the exporter has
-   caught up.
