@@ -100,7 +100,7 @@ instances, process definitions, jobs, user tasks, element instances and incident
 
 | What VanillaBP does | Client call | When |
 |---|---|---|
-| Find the workflow belonging to a workflow aggregate | `newProcessInstanceSearchRequest` | before every operation on an existing workflow, before re-dispatching a start whose outcome is unclear, and for the viewer |
+| Find the workflow belonging to a workflow aggregate | `newProcessInstanceSearchRequest` | before an operation on an existing workflow and before re-dispatching a start whose outcome is unclear, where VanillaBP did not write down the start of that workflow or the cluster is shared by several adapter ids; and for the viewer |
 | Find the scope a task runs in, so a pushed value does not leak into sibling branches | `newElementInstanceSearchRequest`, `newJobSearchRequest` | `aggregateChanged` with a task id |
 | Ask which versions of a process the cluster holds, deleted definitions excluded | `newProcessDefinitionSearchRequest` | version tags in `@WorkflowTask(version = ...)`, and the [check of older versions](Configuration#the-versions-this-cluster-still-holds) |
 | Read the model of a version this application did not deploy | `newProcessDefinitionGetXmlRequest` | the same check, the judgements of what a held version starts on and forks into, and the viewer showing an older definition; the definition key it needs comes from the search above |
@@ -113,6 +113,11 @@ asks which BPMS holds the workflow of this aggregate, and on Camunda 8 the only 
 the process instance carrying the aggregate's ID as a variable. The business id of 8.9 and later is no way round
 it, because searching by it reads the same index. The same probe runs before completing or canceling a task and
 before the viewer reads anything.
+
+For a workflow your application started, VanillaBP wrote down the process instance key at the start, and the probe
+asks the engine by that key instead of searching. Then neither the correlation nor a push without a task id needs
+the search API. It still searches on a cluster which several adapter ids of your application share, because there
+a key does not say which adapter id the workflow belongs to.
 
 So a setup which unlocked the message endpoint and left the search API locked correlates nothing, and it is the
 first thing to look at where a message never arrives. The adapter does not get that far, though: it asks the
