@@ -45,12 +45,6 @@ only adds what a user of THIS adapter has to know:
 1. [Extending the adapter](Extending-the-adapter)<br>
    What this adapter hands to code which plugs into its deployment pipeline.
 
-**Two GitHub organisations?** This wiki lives at `camunda-community-hub/vanillabp-camunda8-adapter`, which is
-where a user of the adapter is sent. The source code of version 2 is still at
-[vanillabp/camunda8-adapter](https://github.com/vanillabp/camunda8-adapter), which is where the **(why)** links
-into `DECISIONS.md` point. It follows the wiki to the community hub once the release process for that
-organisation is set up, and the links move with it.
-
 **Coming from VanillaBP 1?** The keys of the version-1 Camunda 8 adapter and what they became are in the platform
 wiki, key by key, together with the behaviours which changed underneath:
 [Migrating from VanillaBP 1 to 2](https://github.com/vanillabp/adapter-platform-integration/wiki/Migrating-from-version-1). This wiki describes version 2 and does not repeat the mapping.
@@ -146,7 +140,7 @@ endpoints in your setup. The search API has to be among them, for the reason at 
 Camunda 8 delivers work by polling job workers, and this adapter opens several of them per adapter id: one per task
 definition, one per user-task lifecycle listener, one per start event the cluster fires itself, and one per process
 whose end is reported. All of them share the execution slots of that adapter id, and that has consequences your handlers
-live with [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free):
+live with [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free):
 
 - a `@WorkflowTask` method owns one slot for as long as it runs, from the transaction VanillaBP opens to the commit;
 - every worker of one adapter id draws from the same slots, across every workflow module that adapter serves, so
@@ -173,7 +167,7 @@ rather than assuming VanillaBP behaves the same everywhere.
 ## Which release line to use
 
 The adapter is published once per Camunda 8 minor, and the minor is part of the version. Take the line whose
-client pin is at or below your cluster's minor [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#11-the-client-an-artifact-was-built-against-is-the-minimum-cluster-version):
+client pin is at or below your cluster's minor [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#11-the-client-an-artifact-was-built-against-is-the-minimum-cluster-version):
 
 <!-- line-table: written by bin/wiki-line-table.sh from pom.xml -->
 | Your cluster | Version to use | Client it is built against | Cluster the tests ran against |
@@ -230,7 +224,7 @@ which it never changes on its own.
 
 ```json
 {
-  "extends": ["github>vanillabp/camunda8-adapter//renovate/camunda8-lines.json"]
+  "extends": ["github>camunda-community-hub/vanillabp-camunda8-adapter//renovate/camunda8-lines.json"]
 }
 ```
 
@@ -238,7 +232,7 @@ All three lines take bugfixes. 8.10 is where new features land, and 8.8 and 8.9 
 are carried.
 
 A line is carried as long as Camunda keeps its minor in standard maintenance, and it ends on that date and not
-earlier [(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#60-a-bugfix-line-ends-when-camunda-stops-maintaining-its-minor-and-not-before).
+earlier [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#60-a-bugfix-line-ends-when-camunda-stops-maintaining-its-minor-and-not-before).
 The date is Camunda's own, published per minor in its
 [release policy](https://docs.camunda.io/docs/reference/announcements-release-notes/release-policy/), so while
 Camunda still fixes your cluster this adapter still gets fixes for it:
@@ -281,7 +275,7 @@ while a slot is free, so a job is not fetched into a queue where it would spend 
 
 How many slots there are, what a blocked one costs, and where the rule reaches its limits is on the
 [configuration page](Configuration#how-many-handlers-run-at-once); why it is built this way is
-[decision 18](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free).
+[decision 18](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free).
 
 The bean is the adapter's, although your application can inject it. Use it to look at the cluster if you have to,
 and not to send commands. Every command a class of yours sends through it ties the application to the Camunda API,

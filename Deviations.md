@@ -1,6 +1,6 @@
 Where this adapter does not deliver what VanillaBP's platform-wide contract promises. Each entry names the gap and,
 where there is one, what will close it. The full explanation lives in the adapter's
-[`README.md`](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md), which is
+[`README.md`](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md), which is
 linked per entry.
 
 Everything not listed here works as the [VanillaBP wiki](https://github.com/vanillabp/adapter-platform-integration/wiki)
@@ -68,7 +68,7 @@ storage or whether your credentials are not allowed to read what the adapter ask
 separates the two. So the credentials are the thing to check where a cluster you know has secondary storage still
 says it cannot be searched, and they are what to suspect where an application which ran for weeks suddenly reports
 searches as an outage.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#what-needs-a-cluster-which-can-be-searched)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#what-needs-a-cluster-which-can-be-searched)
 
 ## An operation on a workflow this node never touched may not find it
 
@@ -79,14 +79,14 @@ correlate the message which lets it continue" (window:
 nodes without a shared adapter cache: an operation reaching a node which neither started the workflow nor received
 a delivery for it has no such knowledge and fails with `WorkflowNotFoundException` while the cluster catches up.
 Retrying the business operation works, and so does providing a shared `WorkflowAdapterCache`.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#eventual-consistency-of-the-query-api)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#eventual-consistency-of-the-query-api)
 
 ## `cancelUserTask` is not supported
 
 No Camunda 8 cluster up to 8.9 offers a command to cancel a Camunda-managed user task by BPMN error, so the
 operation throws a guiding error naming your release line rather than pretending to work. The task listeners it
 needs arrive with 8.10, so support for it can only ever come on a line built against 8.10 or later.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#cancel-user-task)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#cancel-user-task)
 
 ## `@TaskEvent CANCELED` arrives at the next wake-up of the workflow
 
@@ -127,7 +127,7 @@ What is left of the deviation is the timing. A workflow which walks into a timer
 boundary event produces no job, so nothing wakes your application up and the cancellation waits for whatever
 comes next: the next job of that workflow, the end of the workflow, or the next operation which names the
 task.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#task-cancellation-arrives-at-the-next-wake-up-not-at-the-moment)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#task-cancellation-arrives-at-the-next-wake-up-not-at-the-moment)
 
 ## A cancelled workflow reports no end before line 8.10
 
@@ -146,7 +146,7 @@ have gone with it.
 
 That the notification does not name the end event reached is structural on every line, since the listener
 sits on the process element rather than on the end event.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#the-end-of-a-workflow)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#the-end-of-a-workflow)
 
 ## A business key is never read back
 
@@ -179,7 +179,7 @@ is the first half.
 Camunda 8 has no conditional start, catch or boundary events, and a model carrying one is rejected while deploying.
 Pushing a changed aggregate is still useful, since the cluster evaluates a gateway behind the current element
 against the values it was given. Nothing announced.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#conditional-events)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#conditional-events)
 
 ## An error nobody catches stops at an incident
 
@@ -262,7 +262,7 @@ the index and the total answer as usual. That needs the "Input element" field of
 (`zeebe:loopCharacteristics inputElement`) to be filled: without it the cluster gives the entry of the round no
 name, and there is nothing to hand over. Where a `@WorkflowTask` method asks for the item of such an element, the
 deployment ends the boot and names the task, the element and the field. Nothing announced.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#multi-instance)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#multi-instance)
 
 ## A timer's time zone is the cluster's answer
 
@@ -293,7 +293,7 @@ certificate authority its TLS certificate is verified against
 (`override-authority`), which covers a private CA and a gateway answering under another name. The keystore and
 truststore of the `auth` block belong to the token request against the identity provider rather than to the
 cluster. Nothing announced.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#client-certificates-for-the-cluster-connection)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#client-certificates-for-the-cluster-connection)
 
 ## Message deduplication lasts as long as the message TTL
 
@@ -319,7 +319,7 @@ this one is the longer of the two and lives in the cluster.
 Shortening the TTL is not. The cluster forgets an expired message id on a sweep of its own rather than at the moment
 it expires: measured against `camunda/camunda:8.9.16` on 2026-08-27, a two-second TTL was still deduplicating five
 seconds later and forgotten after 75.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#message-deduplication-lasts-for-the-message-ttl)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#message-deduplication-lasts-for-the-message-ttl)
 
 ## A delivery can be late when its activation is lost on the way
 
@@ -342,12 +342,12 @@ the lost delivery instead: the cluster writes an incident saying `Failed to send
 user task stands in `CREATING`, where no command reaches it any more. The one retry is not a second attempt for a
 notification your handler failed. That one is still reported with no retries left, so the first failure raises the
 incident. What it costs you once is a new process version per model with a Camunda-managed user task, see
-[what the upgrade asks of you](https://github.com/vanillabp/camunda8-adapter/blob/main/UPGRADE.md#your-user-task-models-get-one-new-process-version).
+[what the upgrade asks of you](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/UPGRADE.md#your-user-task-models-get-one-new-process-version).
 
 A notification staying away far LONGER than the job timeout has been seen once and is not explained by either
 shape. If you meet it, the question to answer is what the cluster says about the job at that moment: one it still
 reports as `CREATED` was waiting to be fetched and nobody fetched it, while one which is gone reached somebody.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#a-job-activated-for-a-worker-which-never-saw-it)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#a-job-activated-for-a-worker-which-never-saw-it)
 
 ## An element another runtime serves is not checked
 
@@ -369,7 +369,7 @@ Two halves of the topic are covered differently. An OUTBOUND connector carries a
 rule is about. An INBOUND connector, on a start event or an intermediate catch event, carries none: it correlates
 through a `bpmn:message`, so this version treats it like any other message element, and under `use-prefix` its
 message name is prefixed like every other. Nothing announced for it yet.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#elements-another-runtime-serves)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#elements-another-runtime-serves)
 
 ## The job worker flavour of an ad-hoc subprocess is not served
 
@@ -391,7 +391,7 @@ which does serve it. A process none of your classes claims earns one WARN per pr
 because that model reaches the cluster because of the file it sits in. An element carrying a
 `zeebe:modelerTemplate` is silently left alone in both cases, because that is exactly what the Camunda AI agent is
 and a connector runtime owns its job type.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#ad-hoc-subprocesses)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#ad-hoc-subprocesses)
 
 ## A listener whose job type no method names is refused where you claim the process
 
@@ -411,7 +411,7 @@ elsewhere, say it in the model: give the ELEMENT a `zeebe:modelerTemplate`, whic
 an element belongs to the runtime which owns it. Such a listener is named in a WARN of its own and the boot goes
 on. What it costs is one miss: where you meant VanillaBP to serve the listener of a templated element and forgot
 the method, you read a warning rather than a refusal.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#listeners-somebody-modelled)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#listeners-somebody-modelled)
 
 ## A user task a job worker serves is not accepted, and refused where you claim the process
 
@@ -437,7 +437,7 @@ own.
 One element carries the shape and is still none of this. Give the element a `zeebe:taskDefinition` naming the job
 type of a worker of YOURS, and the check passes over it: the element is then yours to serve, so VanillaBP notifies
 nobody about it and completes nothing of it, and it is no user task of VanillaBP's any more.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#task-processing)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#task-processing)
 
 ## A job type written as an expression is refused where you claim the process
 
@@ -465,7 +465,7 @@ method of that name, and let the method branch on the workflow aggregate it is h
 differs from workflow to workflow, which is where the data your expression reads comes from anyway.
 Or leave the element to the runtime which does serve it: give the ELEMENT a `zeebe:modelerTemplate`
 and allow such elements, after which nothing here asks about its job type.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#a-job-type-has-to-be-a-name-not-an-expression)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#a-job-type-has-to-be-a-name-not-an-expression)
 
 ## A native image decodes gzip and deflate only
 
@@ -475,7 +475,7 @@ deliberately: the absent libraries end the image build, because a native build r
 method names. Adding `zstd-jni` or `brotli4j` to the application does not bring them back. Camunda serves its REST
 API gzip-compressed, and the client asks the cluster for what it can decode, so this shows up as a slightly larger
 response body and nothing else. On the JVM nothing changes.
-[Details](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#native-images)
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#native-images)
 
 ## Compensation handlers run in no fixed order
 

@@ -35,7 +35,7 @@ That request is the whole price:
 The connection is the number a sizing rests on. It is not an average: fifty workers held fifty sockets to the
 cluster and a hundred held a hundred, on all three release lines. Measured on 2026-09-27, the conditions and the
 readings are in the adapter's
-[README](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#how-many-workers-an-application-opens-and-what-one-costs).
+[README](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#how-many-workers-an-application-opens-and-what-one-costs).
 
 No thread, because the client runs every worker on the executor the adapter hands it, and that executor is as wide
 as [`worker-threads`](#how-many-handlers-run-at-once) rather than as wide as the list of workers. The heap is an
@@ -61,7 +61,7 @@ process for each of the other kinds your models use. Our own Spring Boot test ap
 opens 85 workers on the `8.8` and `8.9` lines, 115 on the `8.10` line where the cancel listener comes on top.
 
 What each job type is composed of, and why two processes do not share a worker, is in the
-[README](https://github.com/vanillabp/camunda8-adapter/blob/main/README.md#how-many-workers-an-application-opens-and-what-one-costs).
+[README](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#how-many-workers-an-application-opens-and-what-one-costs).
 The short version: a worker is served the jobs of the type it names, and one worker for several processes would
 have to take the longest job timeout of all of them and fetch every variable any of them declares.
 
@@ -92,7 +92,7 @@ the workers open on your client, holds them against the pool and warns where the
 and this key. It raises nothing on its own: how many connections your application opens against your cluster is a
 decision about your resources, and a proxy with a connection budget or twenty replicas of the same application are
 things only you can see
-[(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#50-the-adapter-says-that-the-workers-outgrew-the-connection-pool-and-raises-nothing).
+[(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#50-the-adapter-says-that-the-workers-outgrew-the-connection-pool-and-raises-nothing).
 
 A client which activates over gRPC is not bound by this pool, and the adapter says nothing for it.
 
@@ -109,7 +109,7 @@ serves, so a handler which blocks slows down work which has nothing to do with i
 While every slot is busy the workers stop asking for work. A job they could not run would only wait in front of the
 slots and spend the lock it was handed out with, so it stays at the cluster where another node of your application
 can take it
-[(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free).
+[(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free).
 
 What to set it to, what `worker-threads: virtual` changes and what a handler which never returns costs is on
 [how many handlers run at once](Configuration#how-many-handlers-run-at-once).
@@ -119,7 +119,7 @@ What to set it to, what `worker-threads: virtual` changes and what a handler whi
 A shutdown closes the workers of a workflow module and then waits `shutdown-grace`, **`PT20S`** by default, for two
 things: the handlers which are still inside your application, and the cluster letting go of the activation requests
 those workers parked. The second half is what keeps the application starting next from waiting for a lock
-[(why)](https://github.com/vanillabp/camunda8-adapter/blob/main/DECISIONS.md#6-a-restart-waits-for-the-cluster-to-let-go-of-the-workers).
+[(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#6-a-restart-waits-for-the-cluster-to-let-go-of-the-workers).
 
 Closing a worker does not cancel the request it has in flight, so the wait cannot be shorter than one
 `request-timeout`. And this is where the pool comes back: the workers which found no connection have their request
