@@ -52,8 +52,8 @@ ids. That is the central migration scenario, e.g. an old on-prem cluster and a n
 |---|---|---|---|
 | `vanillabp.adapters.<id>.type` | both | only if the id is not `camunda8` | must be `camunda8`; defaults to the adapter id |
 | `vanillabp.adapters.<id>.mode` | both | no (default `self-managed`) | `self-managed` or `saas` |
-| `vanillabp.adapters.<id>.rest-address` | self-managed | yes (unless `prefer-rest-over-grpc=false`) | REST API address, e.g. `http://localhost:8080` |
-| `vanillabp.adapters.<id>.grpc-address` | self-managed | only if `prefer-rest-over-grpc=false` | gRPC address, e.g. `http://localhost:26500` |
+| `vanillabp.adapters.<id>.rest-address` | self-managed | no (default `http://0.0.0.0:8080`, the local cluster) | REST API address, e.g. `http://localhost:8080` |
+| `vanillabp.adapters.<id>.grpc-address` | self-managed | no (default `http://0.0.0.0:26500`, the local cluster) | gRPC address, e.g. `http://localhost:26500` |
 | `vanillabp.adapters.<id>.prefer-rest-over-grpc` | self-managed | no (default `true`) | use the REST API (recommended) or gRPC |
 | `vanillabp.adapters.<id>.cluster-id` | saas | yes | SaaS cluster ID |
 | `vanillabp.adapters.<id>.region` | saas | yes | SaaS region |
@@ -72,6 +72,7 @@ vanillabp:
     myengine:
       type: camunda8
       mode: self-managed
+      job-lease: use
       rest-address: http://localhost:8080
 ```
 
@@ -1628,16 +1629,30 @@ appear in that message.
 
 Every configured adapter instance's connection configuration is validated **at startup**:
 
-- **entirely unconfigured** → the application still boots, and a guiding WARN names the adapter id and the exact
-  keys to add (e.g. `vanillabp.adapters.myengine.rest-address`);
+- **no cluster address** (self-managed, and the protocol the client talks has no address) → the client uses its own
+  default address: `http://0.0.0.0:8080` for REST, `http://0.0.0.0:26500` for gRPC. That is a cluster on your own
+  machine. The start goes on and logs a WARN which names the address and the key which changes it (e.g.
+  `vanillabp.adapters.myengine.rest-address`). The adapter opens its workers on that cluster like on any other, so
+  on the 8.10 line it also needs [`job-lease`](#a-job-somebody-else-holds);
 - **inconsistent** (e.g. `mode: saas` without `cluster-id`) → the boot FAILS naming the missing keys, unless the
   adapter is nowhere first in any prioritized-adapters list and its `deployment-failure` policy is `warn`. Then
   the application boots degraded with a warning, because during a migration the old BPMS must not block the boot;
 - **fully configured** → the client is built eagerly at startup (building never contacts the cluster). What
   happens when the cluster is not answering yet is [below](#a-cluster-which-is-not-there-yet).
 
-Messages name property KEYS only. Values, especially credentials like `client-secret`, are never echoed. Using an
-unconfigured adapter at runtime keeps a guiding failure message as a backstop.
+The start of an application without a cluster address looks like this:
+
+```
+Camunda 8 adapter 'myengine' has no cluster address, so it connects to the local cluster at 'http://0.0.0.0:8080'. This is the default address of the Camunda client. Set 'vanillabp.adapters.myengine.rest-address' to connect to another cluster.
+For Camunda 8 SaaS, set 'vanillabp.adapters.myengine.mode' to 'saas' and add 'vanillabp.adapters.myengine.cluster-id', 'vanillabp.adapters.myengine.region', 'vanillabp.adapters.myengine.client-id' and 'vanillabp.adapters.myengine.client-secret'.
+If your cluster asks for credentials, configure them under 'vanillabp.adapters.myengine.auth'. Without it the adapter sends none.
+```
+
+The default addresses are the ones of the Camunda client, the same on every release line. Version 1 used them too
+where neither `camunda.client.rest-address` nor `camunda.client.mode` was set, so nothing changes for you here.
+
+Messages name property KEYS only. Values, especially credentials like `client-secret`, are never echoed. Using a
+degraded adapter at runtime keeps a guiding failure message as a backstop.
 
 ### A cluster which cannot be searched
 
@@ -1776,8 +1791,8 @@ Slots idle while the delivery counter of the platform stays flat means the clust
 workers are not subscribed to what it has. Slots in use at the configured number next to an overdue handler is
 neither, it is [a handler which never returns](#a-handler-which-never-returns), and it is the pair to alert on.
 
-All five are there in both execution models, the adapter owning the executor in each of them. An adapter you
-left unconfigured has no client and therefore no executor; there only
+All five are there in both execution models, the adapter owning the executor in each of them. An adapter which
+booted degraded has no client and therefore no executor; there only
 `vanillabp.camunda8.execution.slots.configured` is published and the other four are absent rather than guessed.
 
 None of these seven costs anything to read. The counters are incremented by the client as it works, and the gauges
@@ -1795,9 +1810,10 @@ answers and the same one Camunda's own Spring Boot starter asks.
 
 Three answers are possible:
 
-- **UNKNOWN** while the connection is not configured yet, or while `health-timeout` is `PT0S`. An application which
-  booted with a guiding warning about missing properties must not be reported as an outage on top of it, so this
-  does not make the endpoint unhealthy.
+- **UNKNOWN** while a SaaS connection is not configured yet, or while `health-timeout` is `PT0S`. An application
+  which booted degraded on purpose must not be reported as an outage on top of it, so this does not make the
+  endpoint unhealthy. An adapter without a cluster address is not in this group: it asks the local cluster, so it
+  answers UP or DOWN like any other.
 - **UP** when the cluster answered, with its gateway version, the number of brokers and the number of partitions
   next to the address.
 - **DOWN** when it did not answer within `health-timeout` or answered with an error, with the reason next to the

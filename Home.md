@@ -98,12 +98,16 @@ The adapter provides the VanillaBP adapter *type* `camunda8`. If Camunda 8 is th
 **adding the dependency is almost the whole configuration**: the adapter is derived from the classpath (its id is
 the type `camunda8`), your workflow modules are found by their descriptors and their BPMN is read from the
 [conventional location](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-modules#where-vanillabp-looks-for-bpmn-files)
-`classpath*:<workflow-module-id>/processes/camunda8`. Only the cluster's connection cannot be guessed:
+`classpath*:<workflow-module-id>/processes/camunda8`. Without an address the adapter connects to a cluster on your
+own machine, and the start says so in a warning. On the 8.10 line the adapter also has to know whether its jobs are
+leased, because that cannot be taken back (see [`job-lease`](Configuration#a-job-somebody-else-holds)). For any
+other cluster you add its address:
 
 ```yaml
 vanillabp:
   adapters:
     camunda8:
+      job-lease: use
       rest-address: http://localhost:8080
 ```
 
@@ -118,11 +122,13 @@ vanillabp:
     myengine:
       type: camunda8
       mode: self-managed
+      job-lease: use
       rest-address: http://localhost:8080
 ```
 
 All connection keys (self-managed and SaaS) are documented on the [Configuration](Configuration) page. An
-application whose adapter is not configured yet still boots, and a guiding warning names the exact keys to add.
+application without a cluster address still boots, and the warning names the local address it uses and the key
+which changes it, see [Boot behavior](Configuration#boot-behavior).
 
 The snippet above sends no credentials, which reaches a cluster whose authentication is switched off. A real
 self-managed installation has it switched on, and then the adapter needs an `auth` block: see
