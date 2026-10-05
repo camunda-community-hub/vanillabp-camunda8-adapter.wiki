@@ -1645,6 +1645,7 @@ The start of an application without a cluster address looks like this:
 
 ```
 Camunda 8 adapter 'myengine' has no cluster address, so it connects to the local cluster at 'http://localhost:8080'. This address matches Camunda's docker compose for 8.10. Set 'vanillabp.adapters.myengine.rest-address' to connect to another cluster.
+Camunda's docker compose for 8.10 takes host port 8080, so this application needs another port. Set 'server.port' to pick one.
 For Camunda 8 SaaS, set 'vanillabp.adapters.myengine.mode' to 'saas' and add 'vanillabp.adapters.myengine.cluster-id', 'vanillabp.adapters.myengine.region', 'vanillabp.adapters.myengine.client-id' and 'vanillabp.adapters.myengine.client-secret'.
 If your cluster asks for credentials, configure them under 'vanillabp.adapters.myengine.auth'. Without it the adapter sends none.
 ```
@@ -1658,7 +1659,9 @@ The address of the local cluster depends on the release line:
 | 8.10 | `http://localhost:8080` | `http://localhost:26500` |
 
 On 8.9 and 8.10 Camunda's docker compose takes host port 8080. That is also the default port of Spring Boot and
-Quarkus, so an application on the same machine needs another `server.port` (Quarkus: `quarkus.http.port`).
+Quarkus, so an application on the same machine needs another port. The second line of the warning above says so when
+the client talks REST. It names `server.port` on Spring Boot and `quarkus.http.port` on Quarkus. On 8.8, and with
+gRPC, that line is missing.
 
 Version 1 used the defaults of the Camunda client, `http://0.0.0.0:8080` and `http://0.0.0.0:26500`, where neither
 `camunda.client.rest-address` nor `camunda.client.mode` was set. If your application relied on them and your
