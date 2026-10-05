@@ -52,8 +52,8 @@ ids. That is the central migration scenario, e.g. an old on-prem cluster and a n
 |---|---|---|---|
 | `vanillabp.adapters.<id>.type` | both | only if the id is not `camunda8` | must be `camunda8`; defaults to the adapter id |
 | `vanillabp.adapters.<id>.mode` | both | no (default `self-managed`) | `self-managed` or `saas` |
-| `vanillabp.adapters.<id>.rest-address` | self-managed | no (default `http://0.0.0.0:8080`, the local cluster) | REST API address, e.g. `http://localhost:8080` |
-| `vanillabp.adapters.<id>.grpc-address` | self-managed | no (default `http://0.0.0.0:26500`, the local cluster) | gRPC address, e.g. `http://localhost:26500` |
+| `vanillabp.adapters.<id>.rest-address` | self-managed | no (default: the local cluster, `http://localhost:8088` on 8.8, `http://localhost:8080` on 8.9 and 8.10) | REST API address, e.g. `http://camunda:8080` |
+| `vanillabp.adapters.<id>.grpc-address` | self-managed | no (default: the local cluster, `http://localhost:26500`) | gRPC address, e.g. `http://camunda:26500` |
 | `vanillabp.adapters.<id>.prefer-rest-over-grpc` | self-managed | no (default `true`) | use the REST API (recommended) or gRPC |
 | `vanillabp.adapters.<id>.cluster-id` | saas | yes | SaaS cluster ID |
 | `vanillabp.adapters.<id>.region` | saas | yes | SaaS region |
@@ -1629,9 +1629,10 @@ appear in that message.
 
 Every configured adapter instance's connection configuration is validated **at startup**:
 
-- **no cluster address** (self-managed, and the protocol the client talks has no address) → the client uses its own
-  default address: `http://0.0.0.0:8080` for REST, `http://0.0.0.0:26500` for gRPC. That is a cluster on your own
-  machine. The start goes on and logs a WARN which names the address and the key which changes it (e.g.
+- **no cluster address** (self-managed, and the protocol the client talks has no address) → the adapter connects to
+  the local cluster, a cluster on your own machine. It uses the address where Camunda's docker compose of your
+  release line publishes the cluster, see the table below. The start goes on and logs a WARN which names the
+  address, says that it matches the docker compose of this line, and names the key which changes it (e.g.
   `vanillabp.adapters.myengine.rest-address`). The adapter opens its workers on that cluster like on any other, so
   on the 8.10 line it also needs [`job-lease`](#a-job-somebody-else-holds);
 - **inconsistent** (e.g. `mode: saas` without `cluster-id`) → the boot FAILS naming the missing keys, unless the
@@ -1643,17 +1644,25 @@ Every configured adapter instance's connection configuration is validated **at s
 The start of an application without a cluster address looks like this:
 
 ```
-Camunda 8 adapter 'myengine' has no cluster address, so it connects to the local cluster at 'http://0.0.0.0:8080'. This is the default address of the Camunda client. Set 'vanillabp.adapters.myengine.rest-address' to connect to another cluster.
+Camunda 8 adapter 'myengine' has no cluster address, so it connects to the local cluster at 'http://localhost:8080'. This address matches Camunda's docker compose for 8.10. Set 'vanillabp.adapters.myengine.rest-address' to connect to another cluster.
 For Camunda 8 SaaS, set 'vanillabp.adapters.myengine.mode' to 'saas' and add 'vanillabp.adapters.myengine.cluster-id', 'vanillabp.adapters.myengine.region', 'vanillabp.adapters.myengine.client-id' and 'vanillabp.adapters.myengine.client-secret'.
 If your cluster asks for credentials, configure them under 'vanillabp.adapters.myengine.auth'. Without it the adapter sends none.
 ```
 
-On the 8.8 line the WARN adds one sentence. Camunda's docker compose for 8.8 publishes REST on port 8088, not
-8080, so a cluster started with it needs `rest-address: http://localhost:8088`. From 8.9 on the compose publishes
-8080 and nothing is added.
+The address of the local cluster depends on the release line:
 
-The default addresses are the ones of the Camunda client, the same on every release line. Version 1 used them too
-where neither `camunda.client.rest-address` nor `camunda.client.mode` was set, so nothing changes for you here.
+| Line | REST | gRPC |
+|---|---|---|
+| 8.8 | `http://localhost:8088` | `http://localhost:26500` |
+| 8.9 | `http://localhost:8080` | `http://localhost:26500` |
+| 8.10 | `http://localhost:8080` | `http://localhost:26500` |
+
+On 8.9 and 8.10 Camunda's docker compose takes host port 8080. That is also the default port of Spring Boot and
+Quarkus, so an application on the same machine needs another `server.port` (Quarkus: `quarkus.http.port`).
+
+Version 1 used the defaults of the Camunda client, `http://0.0.0.0:8080` and `http://0.0.0.0:26500`, where neither
+`camunda.client.rest-address` nor `camunda.client.mode` was set. If your application relied on them and your
+cluster listens elsewhere, set `rest-address` or `grpc-address`.
 
 Messages name property KEYS only. Values, especially credentials like `client-secret`, are never echoed. Using a
 degraded adapter at runtime keeps a guiding failure message as a backstop.
