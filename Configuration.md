@@ -1648,6 +1648,10 @@ For Camunda 8 SaaS, set 'vanillabp.adapters.myengine.mode' to 'saas' and add 'va
 If your cluster asks for credentials, configure them under 'vanillabp.adapters.myengine.auth'. Without it the adapter sends none.
 ```
 
+On the 8.8 line the WARN adds one sentence. Camunda's docker compose for 8.8 publishes REST on port 8088, not
+8080, so a cluster started with it needs `rest-address: http://localhost:8088`. From 8.9 on the compose publishes
+8080 and nothing is added.
+
 The default addresses are the ones of the Camunda client, the same on every release line. Version 1 used them too
 where neither `camunda.client.rest-address` nor `camunda.client.mode` was set, so nothing changes for you here.
 
