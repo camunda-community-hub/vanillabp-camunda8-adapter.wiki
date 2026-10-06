@@ -106,6 +106,14 @@ instances, process definitions, jobs, user tasks, element instances and incident
 | Read the model of a version this application did not deploy | `newProcessDefinitionGetXmlRequest` | the same check, the judgements of what a held version starts on and forks into, and the viewer showing an older definition; the definition key it needs comes from the search above |
 | Read elements and open incidents of a workflow | `newElementInstanceSearchRequest`, `newIncidentsByProcessInstanceSearchRequest` | the viewer's history |
 
+Before re-dispatching a start, the search counts only the instances of the aggregate whose `startDate` is at or after
+the moment the start was planned. An aggregate may
+[carry a second workflow](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#a-second-workflow-on-the-same-aggregate)
+once its first one ended, and the first workflow must not count as the second. The `startDate` comes from the
+cluster's clock and the moment from your application's clock. If the cluster's clock is behind by more than the
+time between planning and dispatching, the start is sent again. Where the first attempt did create the workflow,
+that is a duplicate. A workflow is never lost this way.
+
 ### Correlating a message searches, although correlating itself does not
 
 Publishing a message is an engine command and needs no search. What searches is the step before it: VanillaBP first
