@@ -395,7 +395,9 @@ expects of the model [(why)](https://github.com/camunda-community-hub/vanillabp-
   it, which is what that model already meant. A call activity of yours saying `false` is left alone, and the task
   in the called process then learns nothing: you switched the caller's context off, so the values never arrive. A called process with a workflow aggregate of its own learns nothing
   either, and neither does one whose `zeebe:calledElement processId` is an expression, since the deployment cannot
-  say which process that is.
+  say which process that is. Two processes calling the same process may not carry multi-instance elements whose ids
+  differ only in characters a variable name cannot hold, such as `my-task` and `my.task`: both write one variable,
+  so the task could be told a round which never ran. The boot ends naming both, and renaming one of them is the fix.
 - **Expressions** (FEEL) in gateways, timers and multi-instance collections read process variables, so they see
   what the aggregate shares, see [below](#what-reaches-the-cluster). Model decisions as explicit boolean aggregate
   attributes rather than as raw data, see
