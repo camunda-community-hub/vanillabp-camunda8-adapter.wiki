@@ -1440,9 +1440,10 @@ again, your method runs a second time, and both runs try to answer. Without a le
 which run that is comes down to which one finishes first. The age of the activation decides nothing. The run which
 loses gets its command rejected with `NOT_FOUND` and logs a warning, and that warning reads exactly like a job
 which is long gone. Measured against `camunda/camunda:8.9.19` on 2026-09-21 with one pod and one worker: both
-orders were run, and both times the run which answered first was the one the cluster kept. With a lease the older
-answer is refused, and the workflow continues with what the run which finished last wrote. The work is done twice
-either way, which is what `job-timeout` is there to prevent; a lease only makes the outcome the better of the two.
+orders were run, and both times the run which answered first was the one the cluster kept. With a lease the answer
+of the older activation is refused whenever it arrives, and the workflow continues with what the newer run wrote.
+The work is done twice either way, which is what `job-timeout` is there to prevent; a lease only makes the outcome
+the better of the two.
 
 ```yaml
 vanillabp:
