@@ -1411,6 +1411,10 @@ without calling your method, so you pay one job and nothing else.
 Where the listener belongs to somebody else - a connector, a worker you do not run - VanillaBP sends no probe for
 that element at all: to such a worker the probe is a real update, and a job nobody answers leaves the task in
 state `UPDATING` for fifteen seconds while assigning and completing it are refused.
+A model gets there in two ways only, because a listener no method of yours serves ends the boot of a process one of
+your `@WorkflowService` classes claims: the process is one none of your classes claims, or the element carries a
+`zeebe:modelerTemplate`, which is how your model says that another runtime answers the job. The second is the case
+this rule is for.
 
 One thing to know if you run with very few execution slots. The update does not return until the listener job it
 fired has been answered, and where your application serves that listener the answer comes from one of your own
