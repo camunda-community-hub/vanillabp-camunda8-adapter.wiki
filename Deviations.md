@@ -262,7 +262,8 @@ The element handed to the handler is then the counter, so `@MultiInstanceElement
 the index and the total answer as usual. That needs the "Input element" field of the modeller
 (`zeebe:loopCharacteristics inputElement`) to be filled: without it the cluster gives the entry of the round no
 name, and there is nothing to hand over. Where a `@WorkflowTask` method asks for the item of such an element, the
-deployment ends the boot and names the task, the element and the field. Nothing announced.
+deployment ends the boot and names the task, the element and the field. That holds for an element of a calling
+process as well, and the message then names the process the element stands in. Nothing announced.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#multi-instance)
 
 ## A timer's time zone is the cluster's answer
