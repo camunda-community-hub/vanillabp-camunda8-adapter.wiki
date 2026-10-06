@@ -223,6 +223,17 @@ expects of the model [(why)](https://github.com/camunda-community-hub/vanillabp-
   work differs from workflow to workflow. Where another runtime answers that job, give the ELEMENT a
   `zeebe:modelerTemplate` and allow such elements, see below: nothing here asks about its job type then. A BPMN
   process none of your classes claims is only named, in one WARN per process, and the boot goes on.
+- **The form reference of a user task has to be a name as well, for the same reason.** The external form reference
+  IS the task definition of a user task: your `@WorkflowTask` method is found by it, and the job type of the
+  listeners which tell your application about the task is built from it. An expression is evaluated for each
+  workflow, so it names no method. Measured against `camunda/camunda:8.10.0` before this was refused: without
+  prefixes a method had to repeat the expression, `taskDefinition = "=whichForm"`, to be called at all, and under
+  `use-prefix` the boot ended with a message about that method instead of your model. So a BPMN process one of your
+  `@WorkflowService` classes claims does not deploy where a user task names its form by an expression, and the
+  message names the user task and the expression you typed. Write a fixed name and a `@WorkflowTask` method of that
+  name. Where the form to show differs from workflow to workflow, model one user task per form behind a gateway, or
+  keep one name and let your task list choose the form from the data of the workflow. A BPMN process none of your
+  classes claims is only named, in one WARN per process, and the boot goes on.
 - **A user task the way version 1 modelled it is not accepted, and your application says so at boot.** Up to its
   release 1.6.3 VanillaBP modelled a user task as a plain BPMN user task carrying a `formKey`. A user task without
   `zeebe:userTask` is a user task a JOB WORKER serves, and this adapter takes a user task only where the cluster
@@ -691,6 +702,8 @@ type is scoped by its BPMN process as well, so its frame carries the longer pref
 A job type written as an expression only gets that far in a BPMN process none of your `@WorkflowService`
 classes claims. In a process they claim it does not deploy, and your boot says so, which is
 [the BPMN model for Camunda 8](#the-bpmn-model-for-camunda-8).
+The external form reference of a user task is treated the same way: in a process your classes claim, an
+expression there does not deploy either.
 
 The rule is not asked whether Camunda 8 evaluates an expression at that place today. Such a list would age with
 every Camunda release, while the rule cannot be wrong: where no expression is evaluated, a value of yours starting

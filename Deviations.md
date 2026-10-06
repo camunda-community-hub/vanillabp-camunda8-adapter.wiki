@@ -26,6 +26,7 @@ like in VanillaBP.
 1. [The job worker flavour of an ad-hoc subprocess is not served](#the-job-worker-flavour-of-an-ad-hoc-subprocess-is-not-served)
 1. [A user task a job worker serves is not served, and refused where you claim the process](#a-user-task-a-job-worker-serves-is-not-served-and-refused-where-you-claim-the-process)
 1. [A job type written as an expression is refused where you claim the process](#a-job-type-written-as-an-expression-is-refused-where-you-claim-the-process)
+1. [A form reference written as an expression is refused where you claim the process](#a-form-reference-written-as-an-expression-is-refused-where-you-claim-the-process)
 1. [A native image decodes gzip and deflate only](#a-native-image-decodes-gzip-and-deflate-only)
 1. [Compensation handlers run in no fixed order](#compensation-handlers-run-in-no-fixed-order)
 1. [A standard loop is ignored rather than refused](#a-standard-loop-is-ignored-rather-than-refused)
@@ -466,6 +467,21 @@ differs from workflow to workflow, which is where the data your expression reads
 Or leave the element to the runtime which does serve it: give the ELEMENT a `zeebe:modelerTemplate`
 and allow such elements, after which nothing here asks about its job type.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#a-job-type-has-to-be-a-name-not-an-expression)
+
+## A form reference written as an expression is refused where you claim the process
+
+Camunda 8 lets your model name the form of a user task by a FEEL expression, and the cluster evaluates it for each
+workflow. Here the external form reference has to be a fixed name, see
+[the BPMN model](Configuration#the-bpmn-model-for-camunda-8), because it IS the task definition of the user task:
+your `@WorkflowTask` method is found by it, and the job type of the listeners which tell your application about the
+task is built from it. An expression names no method.
+
+So a BPMN process one of your `@WorkflowService` classes claims does not deploy where a user task names its form
+this way. Your application does not start, and the message names the user task and the expression as you typed it.
+A process none of your classes claims earns one WARN per process instead. Write a fixed name and a `@WorkflowTask`
+method of that name. Where the form to show differs from workflow to workflow, model one user task per form behind
+a gateway, or keep one name and let your task list choose the form from the data of the workflow.
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#a-form-reference-has-to-be-a-name-as-well)
 
 ## A native image decodes gzip and deflate only
 
