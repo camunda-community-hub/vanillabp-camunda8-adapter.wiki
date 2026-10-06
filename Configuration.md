@@ -1496,6 +1496,14 @@ has to lease with the adapter. Two components serving one job type with differen
 ratchet describes, and the extension's workers are the ones which would starve. Leave the key at `do-not-use`
 while an extension of yours has not followed.
 
+A lease also costs something when the cluster loses an activation. Now and then the cluster activates a job for
+a request which has just ended, usually because a long poll timed out in the same moment the job became free.
+Without a lease the gateway gives such a job back at once. With a lease it cannot: its FAIL command carries no
+token, and the cluster refuses it. The job then waits until the lock of the lost activation runs out, which is
+the `job-timeout` of that worker. Nothing is lost, but the delivery is late by one `job-timeout`. Measured against
+`camunda/camunda:8.10.0` on 2026-10-06, a test of this adapter met it in 1 of 23 runs. This is a defect of the
+cluster, not of VanillaBP.
+
 ### A restart while work is in flight
 
 Deploying a new version means stopping an application which is working. Camunda 8 leaves what happens to that work
