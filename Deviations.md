@@ -29,6 +29,7 @@ like in VanillaBP.
 1. [A form reference written as an expression is refused where you claim the process](#a-form-reference-written-as-an-expression-is-refused-where-you-claim-the-process)
 1. [A native image decodes gzip and deflate only](#a-native-image-decodes-gzip-and-deflate-only)
 1. [Compensation handlers run in no fixed order](#compensation-handlers-run-in-no-fixed-order)
+1. [Each compensation handler runs in a transaction of its own](#each-compensation-handler-runs-in-a-transaction-of-its-own)
 1. [A standard loop is ignored rather than refused](#a-standard-loop-is-ignored-rather-than-refused)
 
 ## The cluster has to be one the adapter can search
@@ -499,9 +500,9 @@ response body and nothing else. On the JVM nothing changes.
 BPMN asks for the reverse order here. Default compensation undoes the activities in the opposite order of
 the one they ran in, and the specification spells that out down to the single sequence flow. This cluster
 does not do it, and it was measured: a process with two completed activities, one compensation handler
-each and one compensation throw event hands out both handler jobs at the same time, in the order the
-activities ran. So the handlers may run at once, and where the undoing only works in one order, the model
-has to draw that order.
+each and one compensation throw event hands out both handler jobs together. Both handlers then run at the
+same time, on two threads. Which one starts first changes from run to run, so where the undoing only works
+in one order, the model has to draw that order.
 
 Two handlers at once are also [two writers on one workflow aggregate](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#two-writers-on-one-aggregate),
 and the deployment says so. The adapter reads the model for it and reports every compensation throw event
@@ -518,6 +519,23 @@ calling process does not reach the handlers inside a called process, so undoing 
 something the caller has to model itself. And a multi-instance activity gets ONE handler for the whole
 activity rather than one per iteration, which is what the specification says too: three sequential
 iterations produced one handler job. Nothing announced.
+
+## Each compensation handler runs in a transaction of its own
+
+A compensation handler is a service task, and every service task is a job here. So each handler gets its
+own transaction and its own retries, like any other task. Camunda 7 does the opposite: it runs all
+handlers of a throw event in one transaction, and a failing handler makes all of them run again, see
+[A compensation runs in one transaction](https://github.com/camunda-community-hub/vanillabp-camunda7-adapter/wiki/Deviations#a-compensation-runs-in-one-transaction).
+
+Measured on 2026-10-07 against `camunda/camunda:8.10.0`. The model books a hotel, charges a payment and
+then undoes both, so one handler cancels the booking and the other refunds the payment. The refund threw on
+its first attempt. It ran again after the retry backoff and then succeeded. The cancellation ran once, and
+what it wrote stayed written. The workflow moved on once both handlers were done.
+
+So write each handler so that it can stand alone. When the refund fails, the booking is already cancelled,
+and nothing undoes that cancellation. A handler which only makes sense if another one also succeeded
+needs that order drawn in the model.
+[Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#ad-hoc-subprocesses)
 
 ## A standard loop is ignored rather than refused
 
