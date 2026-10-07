@@ -392,9 +392,8 @@ So a BPMN process one of your `@WorkflowService` classes claims and which carrie
 Your application does not start, and the message names the element, what it costs and the two ways out: let the
 model name the activities and fill the aggregate attribute that expression reads, or leave the element to a runtime
 which does serve it. Where a worker you run yourself serves it, `implemented-externally: true` for the element id
-lets it pass. A process none of your classes claims earns one WARN per process instead and the boot goes on,
-because that model reaches the cluster because of the file it sits in. An element carrying a
-`zeebe:modelerTemplate` is silently left alone in both cases, because that is exactly what the Camunda AI agent is
+lets it pass. A process none of your classes claims is not looked at, see [a process nobody claims](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-process-somebody-else-serves). An element carrying a
+`zeebe:modelerTemplate` is silently left alone as well, because that is exactly what the Camunda AI agent is
 and a connector runtime owns its job type.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#ad-hoc-subprocesses)
 
@@ -410,9 +409,7 @@ So a BPMN process one of your `@WorkflowService` classes claims and which carrie
 unless your configuration says that something else answers the job: `implemented-externally: true` for the task,
 named by the job type or by the element id
 ([a task something else serves](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-task-something-else-serves)).
-The message which ends the boot prints that line. A process none of your classes claims keeps a WARN naming the
-listener, for the reason every unclaimed process keeps one: that model reaches the cluster because of the file it
-sits in.
+The message which ends the boot prints that line. A process none of your classes claims is not looked at.
 
 The job type cannot say who answers it, which is why your configuration has to. A listener on a job element built
 from an element template, a connector, is the one case the model says it for you: such an element belongs to the
@@ -437,9 +434,8 @@ user-task key.
 
 So a BPMN process one of your `@WorkflowService` classes claims and which carries such an element does not deploy.
 Your application does not start, and the message names the process, the elements, the shape each of them is modelled
-in and the ways out. A process none of your classes claims is only named, in one WARN per process: that model
-reaches the cluster because of the file it sits in, and whoever owns it may serve such a job with a worker of their
-own.
+in and the ways out. A process none of your classes claims is not looked at: whoever owns it may serve such a job
+with a worker of their own.
 
 One element carries the shape and is still none of this. Give the element a `zeebe:taskDefinition` naming the job
 type of a worker of YOURS, and the check passes over it: the element is then yours to serve, so VanillaBP notifies
@@ -463,9 +459,7 @@ the element and stands there, and the job ends in an incident once its retries a
 So a BPMN process one of your `@WorkflowService` classes claims and which names a job type this way
 does not deploy. Your application does not start, and the message names the attribute, the element
 and the expression you typed, which is the expression as you typed it rather than the one
-`use-prefix` composes out of it. A process none of your classes claims earns one WARN per process
-instead, for the reason every unclaimed process keeps one: that model reaches the cluster because of
-the file it sits in.
+`use-prefix` composes out of it. A process none of your classes claims is not looked at.
 
 The two ways out are in the message. Write a job type which is a fixed name and a `@WorkflowTask`
 method of that name, and let the method branch on the workflow aggregate it is handed where the work
@@ -484,7 +478,7 @@ task is built from it. An expression names no method.
 
 So a BPMN process one of your `@WorkflowService` classes claims does not deploy where a user task names its form
 this way. Your application does not start, and the message names the user task and the expression as you typed it.
-A process none of your classes claims earns one WARN per process instead. Write a fixed name and a `@WorkflowTask`
+A process none of your classes claims is not looked at. Write a fixed name and a `@WorkflowTask`
 method of that name. Where the form to show differs from workflow to workflow, model one user task per form behind
 a gateway, or keep one name and let your task list choose the form from the data of the workflow.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#a-form-reference-has-to-be-a-name-as-well)
@@ -555,7 +549,7 @@ BPMN process and the workflow module, and it names the two forms which do repeat
 sequence flow, or a multi-instance activity, where `@MultiInstanceElement`, `@MultiInstanceIndex` and
 `@MultiInstanceTotal` work. A model which deployed in version 1 does not deploy any more, see
 [the upgrade notes](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/UPGRADE.md#a-standard-loop-in-your-model-ends-the-boot).
-A process nobody claims is somebody else's model. It gets a WARN with the same words, and the boot goes on.
+A process nobody claims is somebody else's model and is not looked at.
 
 A version the cluster already holds cannot be changed, so it is not refused. Where workflows still run on
 such a version, the start logs a WARN naming the version, the activity and how many workflows are on it. A

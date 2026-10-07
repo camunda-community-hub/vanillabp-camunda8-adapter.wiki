@@ -210,6 +210,11 @@ expects of the model [(why)](https://github.com/camunda-community-hub/vanillabp-
 | message start event | the message name | `startWorkflowByMessage` publishes with an empty correlation key, and only a message which starts the process of the calling `ProcessService` is accepted, see below |
 | ad-hoc subprocess | nothing your application owns | the element is not a task of yours and gets no `@WorkflowTask` method; the activities inside it carry their own task definitions and are wired like any other task, and which of them run is decided by `zeebe:adHoc activeElementsCollection`, see below |
 
+Everything below is about a process one of your `@WorkflowService` classes claims. A process which only sits in the
+same file, and which you marked with `vanillabp.workflow-modules.<module>.workflows.<process>.implemented-externally: true`,
+is deployed as you modelled it: the adapter writes no listener, mapping or correlation key into it, opens no worker
+for it and runs no check on it ([a process nobody claims](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-process-somebody-else-serves)).
+
 - **A job type has to be a name, and your application says so at boot where it is an expression.** Camunda 8 lets
   you write a FEEL expression where a name belongs, and a job type is one of those places: the `type` of a
   `zeebe:taskDefinition` and the `type` of a listener you modelled may both start with `=`. Neither of them may
@@ -222,7 +227,7 @@ expects of the model [(why)](https://github.com/camunda-community-hub/vanillabp-
   `@WorkflowTask` method of that name, and let the method branch on the workflow aggregate it is handed where the
   work differs from workflow to workflow. Where another runtime answers that job, give the ELEMENT a
   `zeebe:modelerTemplate` and allow such elements, see below: nothing here asks about its job type then. A BPMN
-  process none of your classes claims is only named, in one WARN per process, and the boot goes on.
+  process none of your classes claims is not looked at.
 - **The form reference of a user task has to be a name as well, for the same reason.** The external form reference
   IS the task definition of a user task: your `@WorkflowTask` method is found by it, and the job type of the
   listeners which tell your application about the task is built from it. An expression is evaluated for each
@@ -233,7 +238,7 @@ expects of the model [(why)](https://github.com/camunda-community-hub/vanillabp-
   message names the user task and the expression you typed. Write a fixed name and a `@WorkflowTask` method of that
   name. Where the form to show differs from workflow to workflow, model one user task per form behind a gateway, or
   keep one name and let your task list choose the form from the data of the workflow. A BPMN process none of your
-  classes claims is only named, in one WARN per process, and the boot goes on.
+  classes claims is not looked at.
 - **A user task the way version 1 modelled it is not accepted, and your application says so at boot.** Up to its
   release 1.6.3 VanillaBP modelled a user task as a plain BPMN user task carrying a `formKey`. A user task without
   `zeebe:userTask` is a user task a JOB WORKER serves, and this adapter takes a user task only where the cluster
@@ -250,8 +255,7 @@ expects of the model [(why)](https://github.com/camunda-community-hub/vanillabp-
   of the model. Where a worker of your own serves the element, give it a `zeebe:taskDefinition` naming that
   worker's job type and the check passes over it: the element is then yours to serve rather than a user task of
   VanillaBP's, so nothing notifies you about it and nothing completes it. A BPMN process none of your classes
-  claims is only named, in one WARN per process, and the boot goes on: such a model reaches the cluster because of
-  the file it sits in, and there is nothing in it for you to change. Both messages say how many tasks are open on the elements right now. That number comes from the
+  claims is not looked at. The message says how many tasks are open on the elements right now. That number comes from the
   cluster's index: it counts the jobs of the element's job type which the index has not seen end yet, so it falls
   to zero as the tasks are worked off. The plain total of that search never did, because the index keeps a job
   after it is over. The number is near rather than exact, because an exporter feeds the index and the index runs
@@ -269,13 +273,11 @@ expects of the model [(why)](https://github.com/camunda-community-hub/vanillabp-
   the same correlation key, the aggregate's ID, and the cluster decides which of them the published message
   reaches. Where more than one can wait at once, pass a correlation id rather than relying on that decision.
   The aggregate the injected expression points at is the aggregate of a process your application serves. A
-  BPMN process none of your `@WorkflowService` classes claims has none, so there is nothing to inject there,
-  and Camunda 8 accepts no message catch element whose message carries no `zeebe:subscription`: it rejects the
-  whole file over it, the process you do serve included. Such a file is therefore refused while your
-  application starts, before any element of it was rewritten. The message names the file, the process and the
-  element, and it names the two ways out: model the correlation key of that message, or take `isExecutable`
-  off a process nothing is meant to run. What VanillaBP will not do is write a stand-in into a process it does
-  not serve. A process nothing serves whose message carries a correlation key deploys with the rest of the
+  BPMN process none of your `@WorkflowService` classes claims has none, so nothing is injected there, and
+  Camunda 8 accepts no message catch element whose message carries no `zeebe:subscription`: it rejects the
+  whole file over it, the process you do serve included. Model the correlation key of that message yourself,
+  or take `isExecutable` off a process nothing is meant to run. VanillaBP will not write a stand-in into a
+  process it does not serve, and it leaves the message of the cluster to say what is missing. A process nothing serves whose message carries a correlation key deploys with the rest of the
   file, and what such a process costs you is written down
   [on the platform's page](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-process-in-the-file-which-nothing-serves).
 - **Connectors are elements VanillaBP does not serve, and you have to say so.** An element the Camunda Modeler
@@ -313,7 +315,7 @@ expects of the model [(why)](https://github.com/camunda-community-hub/vanillabp-
   A listener on a job element built from an element template, a connector, belongs to the runtime which
   owns the element and is named in a WARN instead; on a user task a template does not count, because the
   Camunda Modeler sets one there to preset a form or an assignee. A process none of your classes claims
-  keeps a WARN as well. The key is settable per adapter, per workflow module and per workflow, the most
+  is not looked at. The key is settable per adapter, per workflow module and per workflow, the most
   specific configured value winning in both directions, see
   [the property](#timeouts-and-worker-settings). A job type starting with `io.vanillabp.` belongs to
   VanillaBP or to one of its extensions and is none of this: those listeners are served whatever you
@@ -1414,10 +1416,9 @@ without calling your method, so you pay one job and nothing else.
 Where the listener belongs to somebody else - a connector, a worker you do not run - VanillaBP sends no probe for
 that element at all: to such a worker the probe is a real update, and a job nobody answers leaves the task in
 state `UPDATING` for fifteen seconds while assigning and completing it are refused.
-A model gets there in two ways only, because a listener no method of yours serves ends the boot of a process one of
-your `@WorkflowService` classes claims: the process is one none of your classes claims, or the element carries a
-`zeebe:modelerTemplate`, which is how your model says that another runtime answers the job. The second is the case
-this rule is for.
+A model gets there in one way only, because a listener no method of yours serves ends the boot of a process one of
+your `@WorkflowService` classes claims, and a process none of them claims gets no task delivered at all: the element
+carries a `zeebe:modelerTemplate`, which is how your model says that another runtime answers the job.
 
 One thing to know if you run with very few execution slots. The update does not return until the listener job it
 fired has been answered, and where your application serves that listener the answer comes from one of your own
