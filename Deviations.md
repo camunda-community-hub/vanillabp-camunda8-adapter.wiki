@@ -24,6 +24,7 @@ like in VanillaBP.
 1. [A delivery can be late when its activation is lost on the way](#a-delivery-can-be-late-when-its-activation-is-lost-on-the-way)
 1. [An element another runtime serves is not checked](#an-element-another-runtime-serves-is-not-checked)
 1. [The job worker flavour of an ad-hoc subprocess is not served](#the-job-worker-flavour-of-an-ad-hoc-subprocess-is-not-served)
+1. [A listener whose job type no method names needs a line where you claim the process](#a-listener-whose-job-type-no-method-names-needs-a-line-where-you-claim-the-process)
 1. [A user task a job worker serves is not served, and refused where you claim the process](#a-user-task-a-job-worker-serves-is-not-served-and-refused-where-you-claim-the-process)
 1. [A job type written as an expression is refused where you claim the process](#a-job-type-written-as-an-expression-is-refused-where-you-claim-the-process)
 1. [A form reference written as an expression is refused where you claim the process](#a-form-reference-written-as-an-expression-is-refused-where-you-claim-the-process)
@@ -390,13 +391,14 @@ task spec and no check misses a method.
 So a BPMN process one of your `@WorkflowService` classes claims and which carries such an element does not deploy.
 Your application does not start, and the message names the element, what it costs and the two ways out: let the
 model name the activities and fill the aggregate attribute that expression reads, or leave the element to a runtime
-which does serve it. A process none of your classes claims earns one WARN per process instead and the boot goes on,
+which does serve it. Where a worker you run yourself serves it, `implemented-externally: true` for the element id
+lets it pass. A process none of your classes claims earns one WARN per process instead and the boot goes on,
 because that model reaches the cluster because of the file it sits in. An element carrying a
 `zeebe:modelerTemplate` is silently left alone in both cases, because that is exactly what the Camunda AI agent is
 and a connector runtime owns its job type.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#ad-hoc-subprocesses)
 
-## A listener whose job type no method names is refused where you claim the process
+## A listener whose job type no method names needs a line where you claim the process
 
 A `zeebe:taskListener` of a Camunda-managed user task and a `zeebe:executionListener` of any element both name a
 job type, and VanillaBP serves such a listener where a `@WorkflowTask` method of yours names that job type, see
@@ -404,16 +406,18 @@ job type, and VanillaBP serves such a listener where a `@WorkflowTask` method of
 The cluster creates its job the moment it reaches the listener, so a workflow stands inside the element until
 something takes that job, with no incident and nothing in any log.
 
-So a BPMN process one of your `@WorkflowService` classes claims and which carries such a listener does not deploy.
-A process none of your classes claims keeps a WARN naming the listener, for the reason every unclaimed process
-keeps one: that model reaches the cluster because of the file it sits in.
+So a BPMN process one of your `@WorkflowService` classes claims and which carries such a listener does not deploy,
+unless your configuration says that something else answers the job: `implemented-externally: true` for the task,
+named by the job type or by the element id
+([a task something else serves](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-task-something-else-serves)).
+The message which ends the boot prints that line. A process none of your classes claims keeps a WARN naming the
+listener, for the reason every unclaimed process keeps one: that model reaches the cluster because of the file it
+sits in.
 
-The job type cannot say who answers it, which is the part you have to know about. A worker somebody else runs and a
-worker you run beside this application look exactly the same in your model. So where that job is answered
-elsewhere, say it in the model: give the ELEMENT a `zeebe:modelerTemplate`, which is how this adapter is told that
-an element belongs to the runtime which owns it. Such a listener is named in a WARN of its own and the boot goes
-on. What it costs is one miss: where you meant VanillaBP to serve the listener of a templated element and forgot
-the method, you read a warning rather than a refusal.
+The job type cannot say who answers it, which is why your configuration has to. A listener on a job element built
+from an element template, a connector, is the one case the model says it for you: such an element belongs to the
+runtime which owns it, and its listener is named in a WARN of its own. On a user task a template does not count,
+because the Camunda Modeler sets one there to preset a form or an assignee.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#listeners-somebody-modelled)
 
 ## A user task a job worker serves is not accepted, and refused where you claim the process

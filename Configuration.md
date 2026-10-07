@@ -205,7 +205,7 @@ expects of the model [(why)](https://github.com/camunda-community-hub/vanillabp-
 | Element | What names the task definition | Notes |
 |---|---|---|
 | service, send, business-rule and script task | the **`zeebe:taskDefinition` type** | set *Task definition → Type* to the `@WorkflowTask` method's task definition, which defaults to the method name |
-| user task | the **EXTERNAL form reference** of a Camunda-managed user task (`zeebe:userTask`) | the convention of VanillaBP 1 since its release 1.7.0, which is where the external reference replaced the older `formKey` of a job-worker user task; the adapter adds the lifecycle listeners itself, and a user task still modelled the older way is not accepted, see below. A user task no `@WorkflowTask` method serves still runs: it shows up in a task list and finishing it moves the workflow on, only your application is not told about it. The boot names such tasks once per process your application claims, on INFO, with the method to add |
+| user task | the **EXTERNAL form reference** of a Camunda-managed user task (`zeebe:userTask`) | the convention of VanillaBP 1 since its release 1.7.0, which is where the external reference replaced the older `formKey` of a job-worker user task; the adapter adds the lifecycle listeners itself, and a user task still modelled the older way is not accepted, see below. A user task of a process your application claims needs a `@WorkflowTask` method, as in VanillaBP 1, or `implemented-externally: true` where a task list works it off on purpose ([a task something else serves](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-task-something-else-serves)); without either the boot ends with the line to add |
 | message catch event, message boundary event, receive task | the message name | **no `zeebe:subscription` correlation key has to be modelled**, see below |
 | message start event | the message name | `startWorkflowByMessage` publishes with an empty correlation key, and only a message which starts the process of the calling `ProcessService` is accepted, see below |
 | ad-hoc subprocess | nothing your application owns | the element is not a task of yours and gets no `@WorkflowTask` method; the activities inside it carry their own task definitions and are wired like any other task, and which of them run is decided by `zeebe:adHoc activeElementsCollection`, see below |
@@ -307,10 +307,13 @@ expects of the model [(why)](https://github.com/camunda-community-hub/vanillabp-
   with no incident and no message. **A listener whose job type no method of yours names does not deploy
   either, where one of your `@WorkflowService` classes claims the process.** That class says your
   application stands in for the process, and a job nothing answers is where that stops being true. Where
-  such a job IS answered elsewhere, by a connector or by a worker you run beside this application, say it
-  in the model: give the ELEMENT a `zeebe:modelerTemplate`, which is how this adapter is told that an
-  element belongs to the runtime which owns it, and the listener is named in a WARN instead. A process none
-  of your classes claims keeps a WARN as well. The key is settable per adapter, per workflow module and per workflow, the most
+  such a job IS answered elsewhere, by a worker you run beside this application say, write
+  `implemented-externally: true` for it in your configuration, named by the job type or by the element id
+  ([a task something else serves](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-task-something-else-serves)).
+  A listener on a job element built from an element template, a connector, belongs to the runtime which
+  owns the element and is named in a WARN instead; on a user task a template does not count, because the
+  Camunda Modeler sets one there to preset a form or an assignee. A process none of your classes claims
+  keeps a WARN as well. The key is settable per adapter, per workflow module and per workflow, the most
   specific configured value winning in both directions, see
   [the property](#timeouts-and-worker-settings). A job type starting with `io.vanillabp.` belongs to
   VanillaBP or to one of its extensions and is none of this: those listeners are served whatever you
