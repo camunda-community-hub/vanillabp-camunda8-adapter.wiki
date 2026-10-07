@@ -30,7 +30,7 @@ like in VanillaBP.
 1. [A native image decodes gzip and deflate only](#a-native-image-decodes-gzip-and-deflate-only)
 1. [Compensation handlers run in no fixed order](#compensation-handlers-run-in-no-fixed-order)
 1. [Each compensation handler runs in a transaction of its own](#each-compensation-handler-runs-in-a-transaction-of-its-own)
-1. [A standard loop is ignored rather than refused](#a-standard-loop-is-ignored-rather-than-refused)
+1. [A standard loop is refused while deploying](#a-standard-loop-is-refused-while-deploying)
 
 ## The cluster has to be one the adapter can search
 
@@ -537,15 +537,22 @@ and nothing undoes that cancellation. A handler which only makes sense if anothe
 needs that order drawn in the model.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#ad-hoc-subprocesses)
 
-## A standard loop is ignored rather than refused
+## A standard loop is refused while deploying
 
 Camunda 8 has no standard loop. An activity carrying `standardLoopCharacteristics`, the marker a modeller
-draws to repeat one activity while a condition holds, deploys without a word and then runs exactly once.
-There is no error, no incident and no log line, measured on 8.8.39, 8.9.21 and 8.10.0-rc1. A model which
-counts on the marker therefore does its work once and moves on, which is the kind of deviation somebody
-finds in production.
+draws to repeat one activity while a condition holds, deploys on the cluster without a word and then runs
+exactly once. There is no error, no incident and no log line, measured on 8.8.39, 8.9.21 and 8.10.0-rc1.
+Camunda 7 does the same, see its
+[Deviations page](https://github.com/camunda-community-hub/vanillabp-camunda7-adapter/wiki/Deviations#a-standard-loop-is-refused-while-deploying).
 
-The adapter does not look at the marker today. Repeat an activity with a loop in the sequence flow, or
-turn it into a multi-instance activity, where `@MultiInstanceElement`, `@MultiInstanceIndex` and
-`@MultiInstanceTotal` do work. Closed by a check while deploying which refuses such a model, names the
-element and says which form carries instead.
+The adapter closes the gap. It refuses a model with a standard loop while deploying it, where a
+`@WorkflowService` class claims the process, and the boot ends there. The message names the activity, the
+BPMN process and the workflow module, and it names the two forms which do repeat an activity: a loop in the
+sequence flow, or a multi-instance activity, where `@MultiInstanceElement`, `@MultiInstanceIndex` and
+`@MultiInstanceTotal` work. A model which deployed in version 1 does not deploy any more, see
+[the upgrade notes](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/UPGRADE.md#a-standard-loop-in-your-model-ends-the-boot).
+A process nobody claims is somebody else's model. It gets a WARN with the same words, and the boot goes on.
+
+A version the cluster already holds cannot be changed, so it is not refused. Where workflows still run on
+such a version, the start logs a WARN naming the version, the activity and how many workflows are on it. A
+version no workflow runs on any more is passed over.
