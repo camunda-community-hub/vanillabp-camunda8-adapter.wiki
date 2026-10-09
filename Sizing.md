@@ -52,8 +52,8 @@ carry the BPMN process in them, so the number grows with the processes of a work
 | task               | task definition |
 | user-task listener | Camunda-managed user task |
 | modelled listener  | job type somebody modelled |
-| start event        | start event the cluster fires on its own |
-| workflow end       | process with a `@WorkflowEnded` method |
+| start event        | start event the cluster fires on its own, not in a called process |
+| workflow end       | process with a `@WorkflowEnded` method, not a called process |
 | cancel listener    | process, on the `8.10` line |
 
 So counting them is: add up the task definitions of every workflow module of this adapter id, then add one per
