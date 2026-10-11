@@ -1,13 +1,13 @@
-Some Camunda 8 setups unlock endpoints one by one, and whoever does that wants to know why an application needs
-each of them. This page lists every call this adapter makes against a cluster, what it is for and when it happens.
+Some Camunda 8 setups unlock endpoints one by one. Whoever does that wants to know why an application needs each
+of them. This page lists every call this adapter makes against a cluster, what it is for and when it happens.
 Nothing else is called: the adapter uses the plain Java client `io.camunda:camunda-client-java` and no other route
 into the cluster.
 
-Transport is not per feature. Everything the engine itself executes goes over gRPC or REST depending on
-[`prefer-rest-over-grpc`](Configuration#connecting-to-a-cluster) (REST by default); the searches, the user-task
-commands, the tenant check and reading a model are REST only, because Camunda 8 offers them only there. Where a
-[tenant applies](Configuration#keeping-workflow-modules-apart), it is part of the worker subscriptions and of the
-commands which create something.
+You cannot choose the transport per feature. Everything the engine itself executes goes over gRPC or REST,
+depending on [`prefer-rest-over-grpc`](Configuration#connecting-to-a-cluster) (REST by default). The searches, the
+user-task commands, the tenant check and reading a model are REST only, because Camunda 8 offers them only there.
+Where a [tenant applies](Configuration#keeping-workflow-modules-apart), it is part of the worker subscriptions and of
+the commands which create something.
 
 1. [While the application starts](#while-the-application-starts)<br>
    What the adapter calls once per boot, and what each of those calls is for.
@@ -29,7 +29,7 @@ commands which create something.
 | Subscribe a worker per task definition | `newWorker(...).open()` | Job activation | one per `@WorkflowTask` task definition |
 | Subscribe the workers behind user-task lifecycle events, BPMS-initiated starts and the end of a workflow | `newWorker(...).open()` | Job activation | only for the models which use those features |
 
-Job workers poll, they do not stream, and the adapter closes every worker when the application stops.
+Job workers poll. They do not stream, and the adapter closes every worker when the application stops.
 
 ## While workflows run
 
@@ -63,40 +63,40 @@ Everything here runs in phase two, dispatched by the transaction outbox after yo
 | Ask the engine whether it holds a workflow, before the search is asked | `newModifyProcessInstanceCommand`, or `newAssignProcessInstanceBusinessIdCommand` where this adapter writes the business id | Process instance | wherever VanillaBP holds the cluster's own key of the workflow and something waits for the answer |
 | Push a changed workflow aggregate | `newSetVariablesCommand` | Variable | `aggregateChanged` |
 
-The existence checks change nothing in the workflow. The user-task one is an update carrying only the action
-`io.vanillabp:probe`, which does fire task listeners a modeller attached to updating.
+The existence checks change nothing in the workflow. The check for a user task is an update which carries only
+the action `io.vanillabp:probe`. It does fire the task listeners a modeller attached to updating.
 
-The action is the name the framework leaves behind. Whatever the cluster records about an update it carries,
-what an operator reads there is `io.vanillabp:probe` and no changed attribute, so an update which changes
-nothing is at least attributable. How much a user task's audit log keeps of it has not been measured, and it is
-worth a look before you switch
-[`probe-open-user-tasks`](Configuration#asking-about-open-user-tasks) on for a workflow with many user tasks.
+The action is the name the framework leaves behind. Whatever the cluster records about such an update, an operator
+reads `io.vanillabp:probe` there and no changed attribute. So an update which changes nothing can at least be
+traced back to its sender. Nobody has measured yet how much of it a user task's audit log keeps. Take a look
+before you switch [`probe-open-user-tasks`](Configuration#asking-about-open-user-tasks) on for a workflow with many
+user tasks.
 
-The same pair, the action and the empty list of changed attributes, is what VanillaBP reads on the `updating`
-listener job the probe fires, so it can close that job without your application hearing about it. It is also why
-a user task whose `updating` listener belongs to a worker VanillaBP does not run is never probed: that worker
-would see a real update, and a job nobody answers holds the task in state `UPDATING` for fifteen seconds while
-assigning and completing it are refused.
+The probe fires an `updating` listener job. VanillaBP reads the same pair on that job, the action and the empty
+list of changed attributes, so it can close the job without your application hearing about it. This is also why
+VanillaBP never probes a user task whose `updating` listener belongs to a worker which VanillaBP does not run. That
+worker would see a real update. And a job nobody answers holds the task in state `UPDATING` for fifteen seconds,
+while the cluster refuses to assign or complete it.
 
-The question put to the engine changes nothing either, and for a sharper reason: the command is one the cluster
-REFUSES. The modification names the element id `vanillabp-existence-probe`, which no model has, so a live instance
-answers 400 and a key the engine has forgotten answers 404 - the refusal is the answer and nothing is written. A
-model which happens to carry that element id is found while it is deployed, the boot names it, and no such
-question is asked about a workflow of that process.
+The question put to the engine changes nothing either, and for a stronger reason: the cluster REFUSES the command.
+The modification names the element id `vanillabp-existence-probe`, which no model has. So a live instance answers
+400, and a key the engine has forgotten answers 404. The refusal is the answer, and nothing is written. If a model
+happens to carry that element id, the adapter finds it while deploying and the boot names it. No such question is
+then asked about a workflow of that process.
 
-They are not entirely without effect either, and the effect is deliberate: asking whether a job is still there is an
-update of its timeout, so the probe RENEWS that job's lock. The cluster then waits the full lock window again before
-handing the job to another worker. That is harmless for what the probe is used for - the caller is about to complete
-or cancel exactly this task - and it is what the adapter would have to do for an asynchronous task anyway. What it
-means for an operator reading the cluster: a job whose lock keeps moving is not necessarily being worked on, it may
-be a job somebody keeps asking about.
+The existence checks are not entirely without effect, though, and the effect is deliberate. Asking whether a job is
+still there is an update of its timeout, so the probe RENEWS that job's lock. The cluster then waits the full lock
+window again before it hands the job to another worker. That is harmless for what the probe is used for, because
+the caller is about to complete or cancel exactly this task. And the adapter would have to do the same for an
+asynchronous task anyway. What it means for an operator reading the cluster: a job whose lock keeps moving is not
+necessarily being worked on. It may be a job somebody keeps asking about.
 
 ## What goes through the search API
 
-These are the reads the adapter needs a searchable cluster for, and the reason it
-[requires one](Deviations#the-cluster-has-to-be-one-the-adapter-can-search) rather than
-offering half of them. Whoever unlocks endpoints in your setup needs the search API among them, for process
-instances, process definitions, jobs, user tasks, element instances and incidents.
+The adapter needs a searchable cluster for these reads. They are also the reason it
+[requires one](Deviations#the-cluster-has-to-be-one-the-adapter-can-search) instead of offering half of them. Whoever
+unlocks endpoints in your setup needs the search API among them, for process instances, process definitions, jobs,
+user tasks, element instances and incidents.
 
 | What VanillaBP does | Client call | When |
 |---|---|---|
@@ -116,21 +116,20 @@ that is a duplicate. A workflow is never lost this way.
 
 ### Correlating a message searches, although correlating itself does not
 
-Publishing a message is an engine command and needs no search. What searches is the step before it: VanillaBP first
-asks which BPMS holds the workflow of this aggregate, and on Camunda 8 the only way to answer that is a search for
-the process instance carrying the aggregate's ID as a variable. The business id of 8.9 and later is no way round
-it, because searching by it reads the same index. The same probe runs before completing or canceling a task and
-before the viewer reads anything.
+Publishing a message is an engine command and needs no search. The search happens in the step before it. VanillaBP
+first asks which BPMS holds the workflow of this aggregate. On Camunda 8 the only way to answer that is a search
+for the process instance which carries the aggregate's ID as a variable. The business id of 8.9 and later does
+not get around it, because searching by it reads the same index. The same probe runs before completing or canceling a
+task and before the viewer reads anything.
 
 For a workflow your application started, VanillaBP wrote down the process instance key at the start, and the probe
 asks the engine by that key instead of searching. Then neither the correlation nor a push without a task id needs
 the search API. It still searches on a cluster which several adapter ids of your application share, because there
 a key does not say which adapter id the workflow belongs to.
 
-So a setup which unlocked the message endpoint and left the search API locked correlates nothing, and it is the
-first thing to look at where a message never arrives. The adapter does not get that far, though: it asks the
-cluster whether it answers searches at all before it deploys anything, and a cluster which does not is refused
-there.
+So a setup which unlocked the message endpoint and left the search API locked correlates nothing. Where a message
+never arrives, look there first. The adapter does not get that far, though. Before it deploys anything, it asks the
+cluster whether it answers searches at all, and it refuses a cluster which does not.
 
 What happens to all of these while the secondary storage is down or the exporter stands still is on
 [When the read model fails](When-the-read-model-fails).
@@ -139,6 +138,6 @@ What happens to all of these while the secondary storage is down or the exporter
 
 No instance is cancelled or migrated by this adapter, no decision is evaluated, no topology or status request is
 sent, and no variable is read back from the cluster: the workflow aggregate in your database is the state
-VanillaBP works with. The one modification the adapter sends is the question above, which the cluster refuses and
-which therefore changes nothing. A cluster which refuses everything not listed on this page runs a VanillaBP application
-without any loss.
+VanillaBP works with. The one modification the adapter sends is the question above. The cluster refuses it, so it
+changes nothing. A cluster which refuses everything not listed on this page runs a VanillaBP application without
+any loss.

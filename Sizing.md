@@ -1,5 +1,5 @@
-Before an application goes live somebody asks how big it has to be. On Camunda 8 the answer is four numbers. Each of
-them reads like a footnote where it stands, so this page puts them next to each other.
+Before an application goes live somebody asks how big it has to be. On Camunda 8 the answer is four numbers. Where each
+of them is written, it reads like a footnote, so this page puts them next to each other.
 
 Everything here is about one adapter id. An adapter id owns one Camunda client, and every number below belongs to
 that client, so an application with two configured clusters works the page out twice.
@@ -17,9 +17,9 @@ that client, so an application with two configured clusters works the page out t
 1. [Working the four numbers out](#working-the-four-numbers-out)<br>
    An application with 35 processes, start to finish.
 
-The adapter says at startup where two of these numbers do not fit each other, so a wrong sizing is a warning in the
-block your application writes while it boots and not something you find out under load. Reading the page first is
-still cheaper.
+The adapter says at startup where two of these numbers do not fit each other. So a wrong sizing shows up as a
+warning in the block your application writes while it boots, not as something you find out under load. Reading the
+page first is still cheaper.
 
 ## What one worker costs
 
@@ -33,14 +33,14 @@ That request is the whole price:
 | heap             | 34 to 76 KiB |
 
 The connection is the number a sizing rests on. It is not an average: fifty workers held fifty sockets to the
-cluster and a hundred held a hundred, on all three release lines. Measured on 2026-09-27, the conditions and the
-readings are in the adapter's
+cluster and a hundred held a hundred, on all three release lines. It was measured on 2026-09-27, and the conditions
+and the readings are in the adapter's
 [README](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#how-many-workers-an-application-opens-and-what-one-costs).
 
-No thread, because the client runs every worker on the executor the adapter hands it, and that executor is as wide
-as [`worker-threads`](#how-many-handlers-run-at-once) rather than as wide as the list of workers. The heap is an
-indication and not an accounting: even a thousand workers are tens of megabytes, which no application sizes
-against.
+There is no thread per worker, because the client runs every worker on the executor the adapter hands it. That
+executor has as many threads as [`worker-threads`](#how-many-handlers-run-at-once) says, not as many as there are
+workers. The heap figure is a rough guide, not an exact count: even a thousand workers take tens of megabytes,
+which no application sizes against.
 
 ## How many workers your application opens
 
@@ -56,9 +56,9 @@ carry the BPMN process in them, so the number grows with the processes of a work
 | workflow end       | process with a `@WorkflowEnded` method, not a called process |
 | cancel listener    | process, on the `8.10` line |
 
-So counting them is: add up the task definitions of every workflow module of this adapter id, then add one per
-process for each of the other kinds your models use. Our own Spring Boot test application deploys 35 processes and
-opens 85 workers on the `8.8` and `8.9` lines, 115 on the `8.10` line where the cancel listener comes on top.
+So to count them, add up the task definitions of every workflow module of this adapter id. Then add one per
+process for each of the other kinds your models use. Our own Spring Boot test application deploys 35 processes. It
+opens 85 workers on the `8.8` and `8.9` lines, and 115 on the `8.10` line, where the cancel listener comes on top.
 
 What each job type is composed of, and why two processes do not share a worker, is in the
 [README](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#how-many-workers-an-application-opens-and-what-one-costs).
@@ -71,14 +71,14 @@ The Camunda client keeps at most **100** HTTP connections, the same number in th
 Every worker holds one of them while it waits, and the commands your application sends need connections from the
 same pool.
 
-Above that number the surplus workers take turns. Their request is queued inside the client, it goes out when a
-connection frees, and a connection frees when the request holding it has waited out its
+Above that number the surplus workers take turns. Their request is queued inside the client and goes out when a
+connection becomes free. A connection becomes free when the request holding it has waited out its
 [`request-timeout`](Configuration#timeouts-and-worker-settings), ten seconds by default. So a job which such a
 worker was waiting for arrives up to ten seconds late, on every workflow start, and nothing in the log says why.
 
 Measured on 2026-09-26 against `camunda/camunda:8.10.0-rc1`: 115 workers on the client's 100 connections delivered
-in 10412 ms, the same 115 on a pool of 256 in 215 ms, and 92 workers on the client's 100 in 184 ms. It is the
-number of workers against the size of the pool which decides this, not the version of the client.
+in 10412 ms, the same 115 on a pool of 256 in 215 ms, and 92 workers on the client's 100 in 184 ms. What
+decides this is the number of workers against the size of the pool, not the version of the client.
 
 ```yaml
 vanillabp:
@@ -88,10 +88,10 @@ vanillabp:
 ```
 
 Give the pool one connection per worker and as many again for everything else the adapter sends. The adapter counts
-the workers open on your client, holds them against the pool and warns where they do not fit, naming both numbers
-and this key. It raises nothing on its own: how many connections your application opens against your cluster is a
-decision about your resources, and a proxy with a connection budget or twenty replicas of the same application are
-things only you can see
+the workers open on your client and compares them with the pool. Where they do not fit, it warns and names both
+numbers and this key. It raises nothing on its own. How many connections your application opens against your
+cluster is a decision about your resources. A proxy with a connection budget, or twenty replicas of the same
+application, are things only you can see
 [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#50-the-adapter-says-that-the-workers-outgrew-the-connection-pool-and-raises-nothing).
 
 A client which activates over gRPC is not bound by this pool, and the adapter says nothing for it.
@@ -106,25 +106,24 @@ length of the transaction VanillaBP opened around it, and the usual pools are te
 connections wide. All workers of one adapter id draw from these slots, across every workflow module that adapter
 serves, so a handler which blocks slows down work which has nothing to do with it.
 
-While every slot is busy the workers stop asking for work. A job they could not run would only wait in front of the
-slots and spend the lock it was handed out with, so it stays at the cluster where another node of your application
-can take it
+While every slot is busy the workers stop asking for work. A job they could not run would only wait for a slot while the
+lock it came with runs out. So it stays at the cluster, where another node of your application can take it
 [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free).
 
-What to set it to, what `worker-threads: virtual` changes and what a handler which never returns costs is on
-[how many handlers run at once](Configuration#how-many-handlers-run-at-once).
+[How many handlers run at once](Configuration#how-many-handlers-run-at-once) says what to set it to, what
+`worker-threads: virtual` changes and what a handler which never returns costs.
 
 ## How long a shutdown takes
 
 A shutdown closes the workers of a workflow module and then waits `shutdown-grace`, **`PT20S`** by default, for two
 things: the handlers which are still inside your application, and the cluster letting go of the activation requests
-those workers parked. The second half is what keeps the application starting next from waiting for a lock
+those workers parked. The second part keeps the next application start from waiting for a lock
 [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#6-a-restart-waits-for-the-cluster-to-let-go-of-the-workers).
 
 Closing a worker does not cancel the request it has in flight, so the wait cannot be shorter than one
-`request-timeout`. And this is where the pool comes back: the workers which found no connection have their request
-QUEUED in the client, that request still goes out once a connection frees, and it then waits a request timeout of
-its own. So the workers are rounds of the pool, and every round costs a full `request-timeout`:
+`request-timeout`. And this is where the pool comes back. The workers which found no connection have their request
+QUEUED in the client. That request still goes out once a connection becomes free, and then it waits a request
+timeout of its own. So the workers come in rounds of the pool size, and every round costs a full `request-timeout`:
 
 | workers against a pool of 100 | rounds | grace the shutdown needs |
 |-------------------------------|--------|--------------------------|
@@ -134,22 +133,22 @@ its own. So the workers are rounds of the pool, and every round costs a full `re
 
 Ten seconds per round at the default `request-timeout`, plus two for the last worker to report itself closed.
 Measured on 2026-09-28 against `camunda/camunda:8.9.21` with a client pool of 30: one round of workers was
-released after 5,6 and 6,3 seconds, two rounds after 15,4 and three rounds after 25,5. Where inside its last round a
-shutdown lands depends on how far that round had got when the workers were closed, so plan for the whole round. The
-two seconds come from the run which ran out: 115 workers on a pool of 100 are two rounds, and that application gave
-up after its grace of 20045 ms with its workers still holding a request.
+released after 5.6 and 6.3 seconds, two rounds after 15.4 and three rounds after 25.5. Where a shutdown lands
+inside its last round depends on how far that round had got when the workers were closed. So plan for the whole
+round. The two extra seconds come from the run which ran out of time: 115 workers on a pool of 100 are two rounds, and
+that application gave up after its grace of 20045 ms with its workers still holding a request.
 
 The grace has a ceiling as well. Spring Boot's `spring.lifecycle.timeout-per-shutdown-phase` and Kubernetes'
 `terminationGracePeriodSeconds` both default to **30 seconds**, and the application is killed when that runs out,
 which is the opposite of what the grace is for. So the third row of the table has no grace which fits: an
 application above two rounds of its pool raises `max-http-connections` rather than the grace. The adapter warns at
-startup in both directions — where the grace cannot carry the drain, and where it reaches into the budget of the
-runtime.
+startup in both directions: where the grace is too short for the drain, and where it reaches into the shutdown
+budget of the runtime.
 
 `PT0S` switches the waiting off altogether. The shutdown then says at INFO what it left open, and the first job
-after the restart waits for `job-timeout`. What the whole wait costs and what a restart costs the application
-starting next is on
-[a restart while work is in flight](Configuration#a-restart-while-work-is-in-flight).
+after the restart waits for `job-timeout`.
+[A restart while work is in flight](Configuration#a-restart-while-work-is-in-flight) says what the whole wait
+costs, and what a restart costs the application starting next.
 
 ## Working the four numbers out
 
@@ -166,5 +165,5 @@ An application with 35 BPMN processes on the `8.9` line, one cluster, Spring Boo
 
 Add a second workflow module with another 35 processes and only the first two steps move: 170 workers, and a pool of
 `384`. Had the pool stayed at the client's 100, those 170 workers would be two rounds of it. Every workflow start
-would then pay up to ten seconds, and every restart would need a grace of 22 seconds. Both of those are warnings
-your application reads while it boots, which is the same advice arriving later than this page does.
+would then pay up to ten seconds, and every restart would need a grace of 22 seconds. Your application would get
+both as warnings while it boots. That is the same advice as on this page, only later.

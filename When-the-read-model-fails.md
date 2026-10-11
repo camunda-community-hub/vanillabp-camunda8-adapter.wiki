@@ -70,7 +70,7 @@ holds its database connection for those ten seconds, so a burst of such calls ca
 comes back by itself when the storage does.
 
 **What comes back on its own.** Everything that was already planned. An outbox entry which needs a search is
-repeated at the growing distance of the outbox and goes through once the storage answers. Twelve minutes cost at
+repeated at the growing intervals of the outbox and goes through once the storage answers. Twelve minutes cost at
 most six attempts of the fifty an entry has, and no entry was blocked. After the storage was back, the exporter
 caught up within a minute, and every workflow of the run ended exactly once: no lost task, message or push, no
 task run twice, no incident.
@@ -125,7 +125,7 @@ pause, and all 20 pushes arrived after it.
 
 **What comes back on its own, and what does not.** Planned entries are asked again every ten seconds, the
 `workflow-visibility-timeout`. Each of those counts as one attempt, so an entry gives up after about eight minutes
-and is blocked: in the measurement the first entry was blocked eight minutes and eleven seconds after the exporter
+and is blocked. In the measurement the first entry was blocked eight minutes and eleven seconds after the exporter
 stopped, and 153 entries ended that way. A blocked entry does not come back when the exporter resumes. It is the
 first gap listed below.
 
@@ -143,9 +143,9 @@ pod until its next start: the report about the older versions the cluster holds,
 nobody serves. A version tag in `@WorkflowTask(version = ...)` is looked up again the first time a task asks for
 it.
 
-A restart no longer costs planned work. VanillaBP used to rely only on its memory of which workflows it started,
-to tell "the search does not know it" from "the search does not know it yet", and a new pod does not have that
-memory. In the measurement of the older version, every planned `aggregateChanged` waiting at that moment, 480
+A restart no longer costs planned work. VanillaBP used to rely only on its memory of which workflows it started.
+That memory told "the search does not know it" from "the search does not know it yet", and a new pod does not
+have it. In the measurement of the older version, every planned `aggregateChanged` waiting at that moment, 480
 entries, was taken for a workflow that no longer exists and dropped with
 
 ```
@@ -181,9 +181,9 @@ search fails instead of answering "unknown".
 
 These are the known gaps of the current version.
 
-1. **An entry waiting for a stopped exporter is blocked after about eight minutes.** It needs a hand to reopen
-   it.
+1. **An entry waiting for a stopped exporter is blocked after about eight minutes.** Somebody has to reopen
+   it by hand.
 1. **A workflow VanillaBP did not see start**, for example one started by another application, has no row which
-   names its adapter. For such a workflow a node
-   which knows nothing about it, after a restart or a second node, answers `WorkflowNotFoundException` while the
+   names its adapter. For such a workflow, a node
+   which knows nothing about it (after a restart, or a second node) answers `WorkflowNotFoundException` while the
    exporter stands still, and drops a planned entry as stale.

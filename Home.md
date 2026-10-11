@@ -2,19 +2,20 @@
 
 This adapter connects a [VanillaBP](https://www.vanillabp.io) business application to a
 [Camunda 8](https://camunda.com/platform/) cluster (SaaS or self-managed) without the business code depending on
-the Camunda API. Camunda 8 is a **remote, eventually consistent** engine: it cannot join your database
-transaction, so VanillaBP's two-phase start and its transaction outbox apply.
+the Camunda API. Camunda 8 is a **remote, eventually consistent** engine: what you read from it can lag behind
+what it did, and it cannot join your database transaction. So VanillaBP's two-phase start and its transaction outbox
+apply.
 
 **The cluster has to be one this adapter can search.** Everything VanillaBP asks about a running workflow is a
-search, so the cluster brings secondary storage (`camunda.data.secondary-storage.type`) and the credentials you
-configure may read what the adapter asks for. A cluster which refuses is refused back, with a message naming both
-reasons while the application deploys, see
+search. So the cluster needs secondary storage (`camunda.data.secondary-storage.type`), and the credentials you
+configure must be allowed to read what the adapter asks for. If a cluster refuses, the adapter refuses it back
+while the application deploys, with a message that names both reasons, see
 [The cluster has to be one the adapter can search](Deviations#the-cluster-has-to-be-one-the-adapter-can-search).
-A SaaS cluster has all of it; a self-managed one started from the stock image with
+A SaaS cluster has all of it. A self-managed one started from the stock image with
 `CAMUNDA_DATA_SECONDARYSTORAGE_TYPE=none` does not.
 
 Everything not specific to Camunda 8 (workflow modules, workflow aggregates, the `@WorkflowTask` contract, BPMS
-migration, Spring Boot / Quarkus setup) is documented in the
+(business process management system) migration, Spring Boot / Quarkus setup) is documented in the
 **[VanillaBP wiki](https://github.com/vanillabp/adapter-platform-integration/wiki)**. Read that first. This wiki
 only adds what a user of THIS adapter has to know:
 
@@ -39,22 +40,23 @@ only adds what a user of THIS adapter has to know:
 1. [What an operator gets to see](Configuration#what-an-operator-gets-to-see)<br>
    The meters this adapter adds and the health check asking the cluster.
 1. [Which release line to use](#which-release-line-to-use)<br>
-   The adapter is published once per Camunda 8 minor, and which one to pick.
+   The adapter is published once per Camunda 8 minor version. Which one to pick.
 1. [The Camunda client](#the-camunda-client)<br>
    The client bean the adapter builds, and what your own code may do with it.
 1. [Extending the adapter](Extending-the-adapter)<br>
    What this adapter hands to code which plugs into its deployment pipeline.
 
-**Coming from VanillaBP 1?** The keys of the version-1 Camunda 8 adapter and what they became are in the platform
-wiki, key by key, together with the behaviours which changed underneath:
-[Migrating from VanillaBP 1 to 2](https://github.com/vanillabp/adapter-platform-integration/wiki/Migrating-from-version-1). This wiki describes version 2 and does not repeat the mapping.
+**Coming from VanillaBP 1?** The platform wiki lists the keys of the version-1 Camunda 8 adapter and what they
+became, key by key. It also lists the behaviours which changed underneath:
+[Migrating from VanillaBP 1 to 2](https://github.com/vanillabp/adapter-platform-integration/wiki/Migrating-from-version-1).
+This wiki describes version 2 and does not repeat the mapping.
 
 ## Getting started
 
-The adapter's version carries the Camunda 8 minor it was built against as a suffix, and the examples below use the
-line for 8.10, which is the newest one. Which line your cluster asks for is on
-[which release line to use](#which-release-line-to-use), and on the 8.10 line your application pins one more
-dependency, see [the one dependency the 8.10 line asks of you](#the-one-dependency-the-810-line-asks-of-you).
+The adapter's version ends with the Camunda 8 minor version it was built against. The examples below use the line
+for 8.10, the newest one. [Which release line to use](#which-release-line-to-use) tells you which line your cluster
+needs. On the 8.10 line your application pins one more dependency, see
+[the one dependency the 8.10 line asks of you](#the-one-dependency-the-810-line-asks-of-you).
 
 ### Spring Boot
 
@@ -93,7 +95,7 @@ The adapter provides the VanillaBP adapter *type* `camunda8`. If Camunda 8 is th
 the type `camunda8`), your workflow modules are found by their descriptors and their BPMN is read from the
 [conventional location](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-modules#where-vanillabp-looks-for-bpmn-files)
 `classpath*:<workflow-module-id>/processes/camunda8`. Without an address the adapter connects to a cluster on your
-own machine, and the start says so in a warning. On the 8.10 line the adapter also has to know whether its jobs are
+own machine, and a warning at startup says so. On the 8.10 line the adapter also has to know whether its jobs are
 leased, because that cannot be taken back (see [`job-lease`](Configuration#a-job-somebody-else-holds)). For any
 other cluster you add its address:
 
@@ -124,7 +126,7 @@ All connection keys (self-managed and SaaS) are documented on the [Configuration
 application without a cluster address still boots, and the warning names the local address it uses and the key
 which changes it, see [Boot behavior](Configuration#boot-behavior).
 
-The snippet above sends no credentials, which reaches a cluster whose authentication is switched off. A real
+The snippet above sends no credentials. That only reaches a cluster whose authentication is switched off. A real
 self-managed installation has it switched on, and then the adapter needs an `auth` block: see
 [Proving who you are](Configuration#proving-who-you-are).
 
@@ -132,22 +134,22 @@ Because Camunda 8 is remote, the application also needs a **phase-two outbox**. 
 JDBC and MongoDB setups; see
 [Configure the transaction outbox](https://github.com/vanillabp/adapter-platform-integration/wiki/Spring-Boot-integration#configure-the-transaction-outbox).
 
-Which calls the adapter makes is listed on [Cluster APIs](Cluster-APIs), the page to hand to whoever unlocks
-endpoints in your setup. The search API has to be among them, for the reason at the top of this page.
+[Cluster APIs](Cluster-APIs) lists the calls the adapter makes. Hand that page to whoever unlocks endpoints in your
+setup. The search API has to be among them, for the reason at the top of this page.
 
 ## What a handler may assume about its thread
 
 Camunda 8 delivers work by polling job workers, and this adapter opens several of them per adapter id: one per task
 definition, one per user-task lifecycle listener, one per start event the cluster fires itself, and one per process
-whose end is reported. All of them share the execution slots of that adapter id, and that has consequences your handlers
-live with [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free):
+whose end is reported. All of them share the execution slots of that adapter id. Your handlers live with what follows
+from that [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free):
 
 - a `@WorkflowTask` method owns one slot for as long as it runs, from the transaction VanillaBP opens to the commit;
 - every worker of one adapter id draws from the same slots, across every workflow module that adapter serves, so
   blocking inside a handler slows down work that has nothing to do with it;
-- while every slot is busy the workers of that adapter stop asking for work, on purpose: a job they could not run
-  would only wait in front of the slots and spend the lock it was handed out with, so it stays in the cluster
-  where another instance of your application can take it;
+- while every slot is busy, the workers of that adapter stop asking for work on purpose. A job they could not run
+  would only wait for a slot while the lock it came with runs out. So the job stays in the cluster, where another
+  instance of your application can take it;
 - the number to size those slots against is the database connection pool, not the CPU: each running handler holds a
   connection for the length of its transaction.
 
@@ -155,8 +157,7 @@ The number is `vanillabp.adapters.<id>.worker-threads`, and
 [How many handlers run at once](Configuration#how-many-handlers-run-at-once) says what to set it to and what the
 virtual-thread mode changes. [Sizing](Sizing) puts it next to the other three numbers an operator asks for before
 the start: what one worker costs, how many the models open, and how many HTTP connections the client keeps for
-all of them. A job is delivered at least once, so a handler has to survive being called again
-anyway, see
+all of them. A job is delivered at least once, so a handler has to cope with being called again anyway, see
 [a repeated delivery](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-repeated-delivery-does-not-run-your-handler-again).
 
 Camunda 7 answers this question differently, since its engine runs inside your application. If you move between the
@@ -166,8 +167,8 @@ rather than assuming VanillaBP behaves the same everywhere.
 
 ## Which release line to use
 
-The adapter is published once per Camunda 8 minor, and the minor is part of the version. Take the line whose
-client pin is at or below your cluster's minor [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#11-the-client-an-artifact-was-built-against-is-the-minimum-cluster-version):
+The adapter is published once per Camunda 8 minor version, and the minor is part of the version. Take the line
+whose pinned client is at or below your cluster's minor [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#11-the-client-an-artifact-was-built-against-is-the-minimum-cluster-version):
 
 <!-- line-table: written by bin/wiki-line-table.sh from pom.xml -->
 | Your cluster | Version to use | Client it is built against | Cluster the tests ran against |
@@ -177,18 +178,18 @@ client pin is at or below your cluster's minor [(why)](https://github.com/camund
 | 8.10.x and above | `2.x.y-8.10` | `8.10.0` | `camunda/camunda:8.10.0` |
 <!-- /line-table -->
 
-The reason for the suffix is that Camunda promises a client against clusters of its own version and newer, and
-nothing about the other direction. The client a build was compiled against is therefore the lowest cluster
-version that build accepts, and a single artifact could not both use what only the newest cluster offers and
-still deliver bugfixes to you on 8.8.
+The suffix exists because Camunda promises that a client works with clusters of its own version and newer. It
+promises nothing about older clusters. So the client a build was compiled against is the lowest cluster version
+that build accepts. A single artifact could not use what only the newest cluster offers and still deliver bugfixes
+to you on 8.8.
 
-The last column is what the nightly CI actually ran. A cluster newer than that is not tested rather than
-unsupported: Camunda documents its clients as forward compatible, but that is Camunda's promise, not our test
+The last column is what the nightly CI actually ran. A cluster newer than that is untested, not unsupported.
+Camunda documents its clients as forward compatible, but that is Camunda's promise, not our test
 result.
 
 The methods you can call are the same on every line, and a build check enforces it, so you never have to read a
-version suffix to find out what exists. Where your cluster cannot do something the call fails with a message
-naming your line, `cancelUserTask` being the example. At startup the adapter logs its line and the client it was
+version suffix to find out what exists. Where your cluster cannot do something, the call fails with a message
+that names your line. `cancelUserTask` is an example. At startup the adapter logs its line and the client it was
 built against, so the log tells you which cluster minimum is in effect.
 
 ### The one dependency the 8.10 line asks of you
@@ -203,9 +204,9 @@ On `2.x.y-8.10` your application pins `protobuf-java` itself:
 </dependency>
 ```
 
-The 8.10 client ships protocol code generated against protobuf 4.36.2, and protobuf refuses a runtime older
-than the code linked against it. Spring Boot 4.1 manages 4.35.1 and Quarkus 3.39 manages 4.35.0, and a BOM your
-application imports beats anything the adapter brings, so the adapter cannot do this for you.
+The 8.10 client ships protocol code generated against protobuf 4.36.2. Protobuf refuses a runtime older than the
+code linked against it. Spring Boot 4.1 manages 4.35.1 and Quarkus 3.39 manages 4.35.0. A BOM (bill of materials)
+your application imports wins over anything the adapter brings, so the adapter cannot do this for you.
 
 Without the pin your application does not start. The adapter checks the protobuf runtime while it validates its
 configuration and stops the boot with a message naming the version to pin and where to put it. Before that the
@@ -219,8 +220,8 @@ already manage a protobuf newer than their clients ask for.
 ### Moving to another line
 
 Moving to the next line means upgrading the cluster, so it is one decision rather than two. Renovate will not
-take it for you: extend the preset shipped with the adapter and it reads the suffix as a compatibility value,
-which it never changes on its own.
+make it for you. Extend the preset shipped with the adapter, and Renovate reads the suffix as a compatibility
+value, which it never changes on its own.
 
 ```json
 {
@@ -231,7 +232,7 @@ which it never changes on its own.
 All three lines take bugfixes. 8.10 is where new features land, and 8.8 and 8.9 take fixes for as long as they
 are carried.
 
-A line is carried as long as Camunda keeps its minor in standard maintenance, and it ends on that date and not
+A line is carried as long as Camunda keeps its minor in standard maintenance. It ends on that date, not
 earlier [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#60-a-bugfix-line-ends-when-camunda-stops-maintaining-its-minor-and-not-before).
 The date is Camunda's own, published per minor in its
 [release policy](https://docs.camunda.io/docs/reference/announcements-release-notes/release-policy/), so while
@@ -243,20 +244,20 @@ Camunda still fixes your cluster this adapter still gets fixes for it:
 | 8.9 | 12 October 2027 |
 | 8.10 | 11 April 2028 |
 
-A line therefore does not end on the day the next minor goes GA. Ending it then would ask a cluster which is
-still in support to upgrade before it can have the next fix. Camunda maintains a minor for 18 months and
+So a line does not end on the day the next minor goes GA (general availability). Ending it then would ask a
+cluster which is still in support to upgrade before it can have the next fix. Camunda maintains a minor for 18 months and
 releases one every six months, so three of its minors are in maintenance at any moment.
 
-Your line gets its last release before its date. Nothing new is published for it afterwards, while what was
-published stays in the registry, so a build which pins it keeps resolving. The date is the one to plan your
+Your line gets its last release before its date. After that nothing new is published for it. What was published
+stays in the registry, so a build which pins it keeps resolving. The date is the one to plan your
 cluster upgrade against.
 
 Which lines exist is a different question. A minor Camunda maintains does not have to have a line here, so read
 the table under [which release line to use](#which-release-line-to-use) for the lines there are today.
 
-There is no preview line at the moment. One exists while Camunda publishes pre-releases of the next minor, so
-that a feature only the new cluster can do is available before that cluster is GA, and it is published as a
-pre-release itself (`2.x.y-8.11-alpha1`). Take it only where the cluster is not productive yet.
+There is no preview line at the moment. A preview line exists while Camunda publishes pre-releases of the next
+minor. It makes a feature which only the new cluster has available before that cluster is GA. It is published as
+a pre-release itself (`2.x.y-8.11-alpha1`). Take it only where the cluster is not in production yet.
 
 Snapshots carry no suffix yet: until the first release they are `2.0.0-SNAPSHOT` of the current GA line.
 
@@ -266,20 +267,20 @@ The adapter uses the plain Java client `io.camunda:camunda-client-java`, **not**
 Zeebe: VanillaBP does the platform wiring and configuration itself, so a client carrying its own platform
 integration would conflict with it. (The deprecated `io.camunda:zeebe-client-java` is avoided on purpose.)
 
-The threads that client runs on come from the adapter rather than from the client, on every release line. It hands
-the client an executor which keeps two things apart: the handlers, of which as many run at once as there are
+On every release line, the adapter supplies the threads the client runs on, not the client itself. The adapter
+hands the client an executor which keeps two things apart: the handlers, which run as many at once as there are
 execution slots, and the timing of the polls, which no handler can occupy. Two things follow, and both are worth
-knowing before you tune anything. A blocked handler never stops the adapter from asking the cluster for work, which
-on the 8.8 line it used to do because that client gives one executor both roles. And a worker asks for work only
-while a slot is free, so a job is not fetched into a queue where it would spend the lock it was handed out with.
+knowing before you tune anything. A blocked handler never stops the adapter from asking the cluster for work. On
+the 8.8 line it used to, because that client gives one executor both roles. And a worker asks for work only while
+a slot is free, so a job is never fetched into a queue where its lock would run out while it waits.
 
-How many slots there are, what a blocked one costs, and where the rule reaches its limits is on the
-[configuration page](Configuration#how-many-handlers-run-at-once); why it is built this way is
+The [configuration page](Configuration#how-many-handlers-run-at-once) says how many slots there are, what a
+blocked one costs and where the rule reaches its limits. Why it is built this way is
 [decision 18](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#18-the-adapter-supplies-the-executor-and-a-worker-asks-for-work-only-while-a-slot-is-free).
 
-The bean is the adapter's, although your application can inject it. Use it to look at the cluster if you have to,
-and not to send commands. Every command a class of yours sends through it ties the application to the Camunda API,
-and the move to another BPMS, which is a Maven profile in VanillaBP, becomes a rebuild. A task list is where this
+The bean belongs to the adapter, although your application can inject it. Use it to look at the cluster if you
+have to, and not to send commands. Every command your code sends through it ties the application to the Camunda
+API. Then the move to another BPMS, which is a Maven profile in VanillaBP, becomes a rebuild. A task list is where this
 comes up first, because completing a user task straight on the cluster looks like the short way. It is also where
 it hurts first: while VanillaBP asks whether a user task is still open, the cluster refuses every command against
 that task, see [asking about open user tasks](Configuration#asking-about-open-user-tasks).
