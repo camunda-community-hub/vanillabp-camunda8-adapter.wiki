@@ -24,12 +24,16 @@ the commands which create something.
 
 | What VanillaBP does | Client call | Cluster API | When |
 |---|---|---|---|
+| Wait until the cluster answers, before anything else of the start | `newTopologyRequest` | Topology | once per adapter id, repeated only while the cluster does not answer, see [`startup-wait`](Configuration#a-cluster-which-is-not-there-yet) |
 | Deploy the BPMN files of a workflow module | `newDeployResourceCommand` | Deployment | once per workflow module holding executable BPMN |
 | Verify the tenant exists before deploying into it | `newTenantGetRequest` | Tenant | once per tenant, only where a tenant applies |
 | Subscribe a worker per task definition | `newWorker(...).open()` | Job activation | one per `@WorkflowTask` task definition |
 | Subscribe the workers behind user-task lifecycle events, BPMS-initiated starts and the end of a workflow | `newWorker(...).open()` | Job activation | only for the models which use those features |
 
 Job workers poll. They do not stream, and the adapter closes every worker when the application stops.
+
+The health check asks the same topology question (`newTopologyRequest`) each time the health endpoint of your
+application is asked, see [`health-timeout`](Configuration#what-an-operator-gets-to-see).
 
 ## While workflows run
 
@@ -136,8 +140,8 @@ What happens to all of these while the secondary storage is down or the exporter
 
 ## What the adapter never calls
 
-No instance is cancelled or migrated by this adapter, no decision is evaluated, no topology or status request is
-sent, and no variable is read back from the cluster: the workflow aggregate in your database is the state
+No instance is cancelled or migrated by this adapter, no decision is evaluated, no status request is sent beyond
+the topology question above, and no variable is read back from the cluster: the workflow aggregate in your database is the state
 VanillaBP works with. The one modification the adapter sends is the question above. The cluster refuses it, so it
 changes nothing. A cluster which refuses everything not listed on this page runs a VanillaBP application without
 any loss.

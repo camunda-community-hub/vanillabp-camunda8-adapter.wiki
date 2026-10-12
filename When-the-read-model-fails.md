@@ -117,8 +117,9 @@ in. The push of the changed aggregate is repeated.
 
 as part of the `cannot run yet` line above. Once the exporter has caught up, the value lands in the scope of the
 task. Only a task the engine no longer holds is skipped, with `task '...' of aggregate '...' is completed -
-skipping the push`. The engine is not asked about any other task, because the question would shorten the lock of a
-job your method may be working on. Such a push is planned again until the read model knows the task, and the line
+skipping the push`. The engine is not asked about any other task, because the question sets the lock of a job
+your method may be working on to the renewal window, counted from now, and that may be shorter than what is left of
+it. Such a push is planned again until the read model knows the task, and the line
 says `The engine is not asked`. If that line does not stop after the exporter caught up, check the task id your
 application passed. Measured with the exporter paused for five minutes: 20 workflows reached their task during the
 pause, and all 20 pushes arrived after it.

@@ -119,7 +119,9 @@ The other two cost nothing you can see. `120.50` is `120.5` in the cluster, `120
 keeps its digits and loses its type: a `@TaskParam` declaring `Float` still reads `0.1f`, while FEEL and every other
 reader see the cluster's own kind of floating point number.
 
-Nothing warns you in advance about any of it. Camunda 7 measures its serialization format while your application
-boots and warns per attribute. This adapter has no equivalent, on purpose: the answer here does not depend on your
-configuration or on your cluster. Every cluster drops a scale and every cluster refuses above 2^64-1. So the place
-to say it is this page, and the place to act on it is the type your aggregate shares.
+The startup check warns you in advance about the first two only by type: a `BigDecimal` or a `BigInteger` is
+reported, as [What this adapter tells the startup check](#what-this-adapter-tells-the-startup-check) says, but no
+value is looked at. Camunda 7 measures its serialization format while your application boots and warns per
+attribute. This adapter has no equivalent, on purpose: the answer here does not depend on your configuration or on
+your cluster. Every cluster drops a scale and every cluster refuses above 2^64-1. So the place to say it is this
+page, and the place to act on it is the type your aggregate shares.

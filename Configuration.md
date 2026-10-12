@@ -1,6 +1,7 @@
 Two things have to fit for this adapter: its properties and your BPMN (Business Process Model and Notation) model.
 The first two sections cover what an application needs to run at all: the address of your cluster and its
-credentials. Everything after them has a default which works, so read on when you have a reason.
+credentials. Everything after them has a default which works, so read on when you have a reason. One key has no
+default: on the 8.10 line the boot ends without [`job-lease`](#a-job-somebody-else-holds).
 
 Looking for a key you had in VanillaBP 1? It is still documented, in the migration guide of the platform wiki:
 [Migrating from VanillaBP 1 to 2](https://github.com/vanillabp/adapter-platform-integration/wiki/Migrating-from-version-1#key-by-key).
@@ -939,8 +940,9 @@ the worker of one module fetches the jobs of the other. It is also the one name 
 adapter says nothing about. There a task definition is resolved inside its process, and nothing subscribes to it
 engine-wide. A decision id is checked the same way on both, so a workflow module you move from one of them to the
 other keeps the check. The adapter says the same where a version the cluster STILL HOLDS carries such a name. That
-is how a workflow module you deployed years ago can still reach into what you deploy today. None of this asks the
-cluster anything: those names are read off the files being deployed.
+is how a workflow module you deployed years ago can still reach into what you deploy today. The names of what you
+deploy now are read off the files being deployed. Only the models of the versions the cluster still holds are read
+from the cluster.
 
 None of this can fail a boot, and none of it has a property. It costs one search per workflow module plus one per
 decision table. A cluster which cannot be searched is refused before any of it runs, see
