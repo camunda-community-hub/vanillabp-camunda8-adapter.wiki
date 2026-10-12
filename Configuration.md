@@ -1929,7 +1929,7 @@ none were needed.
 
 Composing those names is not the same as reading them off the models the cluster holds, and composing is what the
 adapter does today.
-[(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#19-the-workers-of-a-declared-process-id-are-composed-from-what-the-application-serves)
+[(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#19-a-declared-process-id-is-served-from-what-the-application-serves-and-from-the-models-the-cluster-holds)
 The cost shows in two places. Know them before you delete the old BPMN file.
 
 A `@WorkflowTask(id = "Activity_approve")` method names no task definition, and composing a job type from an element
