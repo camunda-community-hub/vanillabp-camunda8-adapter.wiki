@@ -259,7 +259,10 @@ There is no preview line at the moment. A preview line exists while Camunda publ
 minor. It makes a feature which only the new cluster has available before that cluster is GA. It is published as
 a pre-release itself (`2.x.y-8.11-alpha1`). Take it only where the cluster is not in production yet.
 
-Snapshots carry no suffix yet: until the first release they are `2.0.0-SNAPSHOT` of the current GA line.
+Snapshots carry the line as well: `2.0.0-8.8-SNAPSHOT`, `2.0.0-8.9-SNAPSHOT` and `2.0.0-8.10-SNAPSHOT`. So you
+can try your line before it is released. They are in the GitHub Packages registry of this repository,
+`https://maven.pkg.github.com/camunda-community-hub/vanillabp-camunda8-adapter`, which needs a token with
+`read:packages` even for reading.
 
 ## The Camunda client
 
