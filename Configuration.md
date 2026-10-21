@@ -3,6 +3,10 @@ The first two sections cover what an application needs to run at all: the addres
 credentials. Everything after them has a default which works, so read on when you have a reason. One key has no
 default: on the 8.10 line the boot ends without [`job-lease`](#a-job-somebody-else-holds).
 
+On Spring Boot your IDE knows these keys: the adapter's jar describes each of them, so the IDE offers them in
+`application.yaml` and marks a key it does not know. Under the adapter id `camunda8` it also shows a description and
+the default of each key.
+
 Looking for a key you had in VanillaBP 1? It is still documented, in the migration guide of the platform wiki:
 [Migrating from VanillaBP 1 to 2](https://github.com/vanillabp/adapter-platform-integration/wiki/Migrating-from-version-1#key-by-key).
 
