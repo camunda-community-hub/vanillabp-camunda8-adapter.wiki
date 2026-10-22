@@ -34,7 +34,8 @@ Looking for a key you had in VanillaBP 1? It is still documented, in the migrati
 1. [Several clusters side by side](#several-clusters-side-by-side)<br>
    Two adapter ids of this type in one application, and what two ids on one cluster cost.
 1. [What an operator gets to see](#what-an-operator-gets-to-see)<br>
-   The line a task nobody finds any more leaves behind, the outbox entry a refused start ends in, the meters
+   The line a task nobody finds any more leaves behind, what an incident says, the outbox entry a refused start
+   ends in, the meters
    this adapter adds and the health check which asks the cluster.
 1. [The versions this cluster still holds](#the-versions-this-cluster-still-holds)<br>
    What the boot asks about older process versions, and how to stop it asking about the ones you retired.
@@ -1812,6 +1813,37 @@ second adapter id addresses the same cluster, and the line names the scope it re
 adapter asked about. Or the cluster refused the probe's own command, and the line names the code and the
 reason it refused with. That line is the first thing to read when a push or a completion fails with a task nobody
 can find any more.
+
+### What an incident says
+
+When your code throws, the adapter fails the job, and once its retries are used up the cluster raises an incident.
+The text of that incident is what an operator reads in Operate. By default it is one line: the type of the exception
+and its message, for example `java.lang.IllegalStateException: the order is locked`. The type is there because a
+`NullPointerException` alone would just say `null`.
+
+With `report-errors-as-stack-trace: true` the incident carries the stack trace as well:
+
+```yaml
+vanillabp:
+  workflow-modules:
+    loan-approval:
+      adapters:
+        myengine:
+          report-errors-as-stack-trace: true
+```
+
+The key can be set at the adapter, a workflow module, a workflow and a task, and the most specific value wins in
+both directions. Its default is `false`. The text then starts with the chain of causes, one line each, with the
+innermost cause last. The stack trace follows. The cluster keeps 4000 characters of an incident text, and a
+stack trace of Spring is often longer than that. So the adapter cuts the text itself, at the end of the stack
+trace, and a last line says so. The cause at the top is never the part that gets lost.
+
+The key holds for every job which runs your code: a service task, the notification about a user task, a listener
+you modelled, a start event the cluster fires and the end of a workflow. One answer keeps its single line anyway:
+a job about a workflow this application does not own. Its message already says everything there is to say.
+
+VanillaBP 1 had the key at the workflow-module level only, and wrote the stack trace without the chain in front
+of it. A configuration written for version 1 keeps working.
 
 ### When a start is refused for good
 
