@@ -174,7 +174,7 @@ whose pinned client is at or below your cluster's minor [(why)](https://github.c
 | Your cluster | Version to use | Client it is built against | Cluster the tests ran against |
 |---|---|---|---|
 | 8.8.x | `2.x.y-8.8` | `8.8.43` | `camunda/camunda:8.8.43` |
-| 8.9.x | `2.x.y-8.9` | `8.9.24` | `camunda/camunda:8.9.24` |
+| 8.9.x | `2.x.y-8.9` | `8.9.25` | `camunda/camunda:8.9.25` |
 | 8.10.x and above | `2.x.y-8.10` | `8.10.5` | `camunda/camunda:8.10.5` |
 <!-- /line-table -->
 
