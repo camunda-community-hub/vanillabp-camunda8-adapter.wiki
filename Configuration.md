@@ -1206,6 +1206,18 @@ The adapter reads the model of the process version the job belongs to. So a work
 version is judged by that version's model, and changing the model only changes new workflows. If that model cannot
 be read for a moment, the job keeps one retry less, and one warning per element says so.
 
+A listener you modelled and allowed with `allow-listeners` follows the same rule. It asks for retries by writing
+`retries` on the listener itself. The `zeebe:taskDefinition` of the element speaks only for the task:
+
+```xml
+<zeebe:executionListeners>
+  <zeebe:executionListener eventType="end" type="archiveTheOrder" retries="3" />
+</zeebe:executionListeners>
+```
+
+Without the attribute, a failed listener job raises the incident at once, and one line per listener says why. A
+method which serves a listener may write as well, so it runs a second time only where you said this is safe.
+
 The backoff below matters only where the element writes `retries`. Without it, there is no next attempt to wait for.
 
 ### A backoff the model brings
