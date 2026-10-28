@@ -169,7 +169,7 @@ rather than assuming VanillaBP behaves the same everywhere.
 ## Which release line to use
 
 The adapter is published once per Camunda 8 minor version, and the minor is part of the version. Take the line
-whose pinned client is at or below your cluster's minor [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#11-the-client-an-artifact-was-built-against-is-the-minimum-cluster-version):
+of your cluster's minor version [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#11-the-client-an-artifact-was-built-against-is-the-minimum-cluster-version):
 
 <!-- line-table: written by bin/wiki-line-table.sh from pom.xml -->
 | Your cluster | Version to use | Client it is built against | Cluster the tests ran against |
@@ -179,19 +179,37 @@ whose pinned client is at or below your cluster's minor [(why)](https://github.c
 | 8.10.x and above | `2.x.y-8.10` | `8.10.5` | `camunda/camunda:8.10.5` |
 <!-- /line-table -->
 
-The suffix exists because Camunda promises that a client works with clusters of its own version and newer. It
-promises nothing about older clusters. So the client a build was compiled against is the lowest cluster version
-that build accepts. A single artifact could not use what only the newest cluster offers and still deliver bugfixes
-to you on 8.8.
+The suffix exists because Camunda support accepts a client against a cluster of the same minor version, and
+against a cluster one minor version newer while you upgrade. A cluster older than the client is not covered. So a
+build fits a cluster of the minor version it was compiled against. A single artifact could not use what only the
+newest cluster offers and still deliver bugfixes to you on 8.8.
 
-The last column is what the nightly CI actually ran. A cluster newer than that is untested, not unsupported.
-Camunda documents its clients as forward compatible, but that is Camunda's promise, not our test
-result.
+The last column is what the nightly CI actually ran. A newer patch level of the same minor version is untested,
+not unsupported.
+
+At startup the adapter compares your cluster with the client it was built against. Only the minor version
+counts. The start never stops because of it:
+
+| Your cluster against the client | What the log says |
+|---|---|
+| same minor version | INFO |
+| one minor version newer or older | WARN, at every start until you move |
+| more than one minor version away | ERROR |
+
+Each line names your cluster, the client, the release line, and the line which matches your cluster. For example:
+
+```
+WARN  Camunda8[c8]: cluster 8.9.16 is one minor version older than client 8.10.5 of adapter release line 8.10. Camunda support has not confirmed that a client works against an older cluster, and some calls may be refused. Either use adapter release line 8.9 (versions ending in '-8.9'), or upgrade the cluster to 8.10.
+```
+
+The version comes from the request with which the start waits for the cluster, see
+[`startup-wait`](Configuration#a-cluster-which-is-not-there-yet). With `startup-wait: PT0S` the start does not
+ask, and a line says so. An adapter id with nothing to deploy does not ask either. The health check always shows
+the cluster's version as `gatewayVersion`.
 
 The methods you can call are the same on every line, and a build check enforces it, so you never have to read a
 version suffix to find out what exists. Where your cluster cannot do something, the call fails with a message
-that names your line. `cancelUserTask` is an example. At startup the adapter logs its line and the client it was
-built against, so the log tells you which cluster minimum is in effect.
+that names your line. `cancelUserTask` is an example.
 
 ### The one dependency the 8.10 line asks of you
 
