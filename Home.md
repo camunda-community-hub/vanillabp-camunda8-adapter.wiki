@@ -96,14 +96,15 @@ the type `camunda8`), your workflow modules are found by their descriptors and t
 [conventional location](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-modules#where-vanillabp-looks-for-bpmn-files)
 `classpath*:<workflow-module-id>/processes/camunda8`. Without an address the adapter connects to a cluster on your
 own machine, and a warning at startup says so. On the 8.10 line the adapter also has to know whether its jobs are
-leased, because that cannot be taken back (see [`job-lease`](Configuration#a-job-somebody-else-holds)). For any
-other cluster you add its address:
+leased, because that cannot be taken back (see [`job-lease`](Configuration#a-job-somebody-else-holds)). Until
+Camunda fixes a defect of its gateway, `do-not-use` is the safer value, and the examples use it. For any other
+cluster you add its address:
 
 ```yaml
 vanillabp:
   adapters:
     camunda8:
-      job-lease: use
+      job-lease: do-not-use
       rest-address: http://localhost:8080
 ```
 
@@ -118,7 +119,7 @@ vanillabp:
     myengine:
       type: camunda8
       mode: self-managed
-      job-lease: use
+      job-lease: do-not-use
       rest-address: http://localhost:8080
 ```
 

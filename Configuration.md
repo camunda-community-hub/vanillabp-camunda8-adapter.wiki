@@ -82,7 +82,7 @@ vanillabp:
     myengine:
       type: camunda8
       mode: self-managed
-      job-lease: use
+      job-lease: do-not-use
       rest-address: http://localhost:8080
 ```
 
@@ -1553,7 +1553,7 @@ vanillabp:
   adapters:
     myengine:
       type: camunda8
-      job-lease: use          # or: do-not-use
+      job-lease: do-not-use   # or: use
 ```
 
 There is no default, and on a line which can lease the boot stops until you write one of the two values. The
@@ -1584,9 +1584,16 @@ A lease also costs something when the cluster loses an activation. Now and then 
 a request which has just ended, usually because a long poll timed out in the same moment the job became free.
 Without a lease the gateway gives such a job back at once. With a lease it cannot: its FAIL command carries no
 token, and the cluster refuses it. The job then waits until the lock of the lost activation runs out, which is
-the `job-timeout` of that worker. Nothing is lost, but the delivery is late by one `job-timeout`. Measured against
-`camunda/camunda:8.10.0` on 2026-10-06, a test of this adapter met it in 1 of 23 runs. This is a defect of the
-cluster, not of VanillaBP.
+the `job-timeout` of that worker. Nothing is lost, but the delivery is late by one `job-timeout`. This is a defect
+of the cluster, not of VanillaBP.
+
+It is not rare. Measured against `camunda/camunda:8.10.5` on 2026-10-28: a worker which failed each job once with
+a retry backoff of ten seconds, under the client's long poll of ten seconds, got 19 of 300 retries one or two locks
+late. Without a lease, none of 300 were late. A longer HTTP timeout on the client does not help, because the race
+is inside the gateway. A long poll of another length only moves the problem to handlers of another duration. So
+until Camunda fixes its gateway, `do-not-use` is the safer value. You can switch to `use` later at no cost. Only
+the way back from `use` leaves jobs behind.
+[(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#88-until-camunda-fixes-its-gateway-the-adapter-advises-against-a-lease-and-its-own-tests-keep-one)
 
 ### A restart while work is in flight
 
