@@ -32,7 +32,8 @@ Looking for a key you had in VanillaBP 1? It is still documented, in the migrati
 1. [How many handlers run at once](#how-many-handlers-run-at-once)<br>
    The execution slots of the worker pool, and what blocking one of them costs.
 1. [Timeouts and worker settings](#timeouts-and-worker-settings)<br>
-   Every timing key of the workers, what each one decides, and where a task-scoped value applies.
+   Every timing key of the workers, what each one decides, where a task-scoped value applies, and which tasks are
+   retried.
 1. [Boot behavior](#boot-behavior)<br>
    What the adapter does with a cluster which cannot be searched, and with one which is not there yet.
 1. [Several clusters side by side](#several-clusters-side-by-side)<br>
@@ -1174,6 +1175,31 @@ vanillabp:
 DIFFERENT resolved job timeouts within one module, the startup fails with a guiding message. Give the definitions
 distinct names or align the timeouts.
 
+### A task is retried only where the model asks for it
+
+When the method of a service task throws, VanillaBP rolls its transaction back and reports the job as failed. Whether
+the cluster hands the job out again is decided by your model. Write the attribute `retries` on the
+`zeebe:taskDefinition` of the element, and the job keeps one retry less with every failure, as Camunda does on its
+own:
+
+```xml
+<bpmn:serviceTask id="assessRisk">
+  <bpmn:extensionElements>
+    <zeebe:taskDefinition type="assessRisk" retries="3" />
+  </bpmn:extensionElements>
+</bpmn:serviceTask>
+```
+
+Without the attribute, the job is failed with no retries left, so the cluster raises an incident at the first
+failure. Camunda alone would give such a job three attempts. VanillaBP does not, because a task should run a second
+time only where somebody said that this is safe. Version 1 did the same from 1.7.1 on.
+
+The adapter reads the model of the process version the job belongs to. So a workflow which still runs on an older
+version is judged by that version's model, and changing the model only changes new workflows. If that model cannot
+be read for a moment, the job keeps one retry less, and one warning per element says so.
+
+The backoff below matters only where the element writes `retries`. Without it, there is no next attempt to wait for.
+
 ### A backoff the model brings
 
 There is a second place `retry-backoff` can be written, and it is the BPMN model: a task header named
@@ -1389,8 +1415,9 @@ already committed, so losing them costs nothing but the deduplication window.
 A job whose handler failed is reported to the cluster as failed. A failed commit counts too, for instance because
 another branch of the workflow changed the workflow aggregate in between
 ([two writers on one aggregate](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates#two-writers-on-one-aggregate)).
-The cluster then counts the job's remaining retries down and redelivers it, and raises an incident once they are
-used up. Operate shows it, and resolving it means fixing the cause and
+Where the element writes `retries`, the cluster counts the job's remaining retries down and redelivers it, and
+raises an incident once they are used up. Without it, the incident comes at once, see
+[A task is retried only where the model asks for it](#a-task-is-retried-only-where-the-model-asks-for-it). Operate shows it, and resolving it means fixing the cause and
 retrying the job there. VanillaBP owns the transaction of a job it delivers, so the guiding message naming the
 conflict is logged by the application before the job is reported as failed.
 
@@ -1472,6 +1499,13 @@ A 409 about a user task which exists is not a failure. It says the cluster is bu
 is to send the command again. Every sender in the adapter reads it that way: this check counts the task as still
 there, and `completeUserTask` lets your transaction commit and repeats afterwards until the task is free. Code
 which sends its own commands gets the refusal raw and has to repeat on its own.
+
+One 409 is different. The cluster gives it as well for a task it is already ending: a task in `CANCELING`, because
+its workflow is being canceled, or in `COMPLETING`, because somebody else completes it. Such a task cannot be
+completed any more. So after a 409, `completeUserTask` asks the search for the state of the task. In these two
+states it throws `TaskNotFoundException` before your transaction commits, so your changes roll back, as in version
+1.10.0. The search runs a little behind the cluster, so a task which started to end a moment ago can still slip
+through.
 
 The workflow itself is asked about first, once, whatever this key says. That question is a command the engine
 refuses. It costs one to two milliseconds, and where the engine no longer holds the instance, the answer covers
