@@ -51,7 +51,7 @@ out for Camunda 8 as the OLD BPMS of a
 [migration](https://github.com/vanillabp/adapter-platform-integration/wiki/BPMS-migration) away from such a
 cluster. That takes one more property, and the next start asks for it: an adapter which deployed nothing cannot
 answer the BPMS election either, so a workflow module serving two adapters also needs
-`vanillabp.workflow-modules.<id>.election.guessing-adapters: ACCEPTED`.
+`vanillabp.workflow-modules.<workflow-module-id>.election.guessing-adapters: ACCEPTED`.
 
 Two checks degrade on such a boot. The
 [message-name check of `correlateMessage`](Configuration#the-bpmn-model-for-camunda-8) reads the models the

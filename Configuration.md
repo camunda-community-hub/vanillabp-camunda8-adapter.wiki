@@ -53,24 +53,24 @@ Looking for a key you had in VanillaBP 1? It is still documented, in the migrati
 
 ## Connecting to a cluster
 
-Each adapter instance reads its cluster connection from its own configuration block, `vanillabp.adapters.<id>.*` (see
+Each adapter instance reads its cluster connection from its own configuration block, `vanillabp.adapters.<adapter-id>.*` (see
 [Configure the adapters](https://github.com/vanillabp/adapter-platform-integration/wiki/Spring-Boot-integration#configure-the-adapters)).
 The adapter ID names an adapter *instance*. You may configure the same type several times with different ids.
 That is the main migration case, for example an old on-prem cluster and a new SaaS cluster side by side.
 
 | Property | Applies to | Required | Description |
 |---|---|---|---|
-| `vanillabp.adapters.<id>.type` | both | only if the id is not `camunda8` | must be `camunda8`; defaults to the adapter id |
-| `vanillabp.adapters.<id>.mode` | both | no (default `self-managed`) | `self-managed` or `saas` |
-| `vanillabp.adapters.<id>.rest-address` | self-managed | no (default: the local cluster, `http://localhost:8088` on 8.8, `http://localhost:8080` on 8.9 and 8.10) | REST API address, e.g. `http://camunda:8080` |
-| `vanillabp.adapters.<id>.grpc-address` | self-managed | no (default: the local cluster, `http://localhost:26500`) | gRPC address, e.g. `http://camunda:26500` |
-| `vanillabp.adapters.<id>.prefer-rest-over-grpc` | self-managed | no (default `true`) | use the REST API (recommended) or gRPC |
-| `vanillabp.adapters.<id>.cluster-id` | saas | yes | SaaS cluster ID |
-| `vanillabp.adapters.<id>.region` | saas | yes | SaaS region |
-| `vanillabp.adapters.<id>.client-id` | saas | yes | OAuth client ID |
-| `vanillabp.adapters.<id>.client-secret` | saas | yes | OAuth client secret |
-| `vanillabp.adapters.<id>.accept-unscoped-identifiers` | both | no (default `false`) | states that your identifiers are unique across all workflow modules, which silences the WARN logged while the mode `none` applies |
-| `vanillabp.adapters.<id>.tenant-id` | both | no | names the multi-tenancy tenant used by the mode `by-adapter` (default: the workflow module id). Configuring it while no level uses `by-adapter` fails the boot, because the deployment would ignore the name. It puts every workflow module into ONE tenant, so two modules bringing a BPMN process of the same id end the boot - see [keeping workflow modules apart](#keeping-workflow-modules-apart) |
+| `vanillabp.adapters.<adapter-id>.type` | both | only if the id is not `camunda8` | must be `camunda8`; defaults to the adapter id |
+| `vanillabp.adapters.<adapter-id>.mode` | both | no (default `self-managed`) | `self-managed` or `saas` |
+| `vanillabp.adapters.<adapter-id>.rest-address` | self-managed | no (default: the local cluster, `http://localhost:8088` on 8.8, `http://localhost:8080` on 8.9 and 8.10) | REST API address, e.g. `http://camunda:8080` |
+| `vanillabp.adapters.<adapter-id>.grpc-address` | self-managed | no (default: the local cluster, `http://localhost:26500`) | gRPC address, e.g. `http://camunda:26500` |
+| `vanillabp.adapters.<adapter-id>.prefer-rest-over-grpc` | self-managed | no (default `true`) | use the REST API (recommended) or gRPC |
+| `vanillabp.adapters.<adapter-id>.cluster-id` | saas | yes | SaaS cluster ID |
+| `vanillabp.adapters.<adapter-id>.region` | saas | yes | SaaS region |
+| `vanillabp.adapters.<adapter-id>.client-id` | saas | yes | OAuth client ID |
+| `vanillabp.adapters.<adapter-id>.client-secret` | saas | yes | OAuth client secret |
+| `vanillabp.adapters.<adapter-id>.accept-unscoped-identifiers` | both | no (default `false`) | states that your identifiers are unique across all workflow modules, which silences the WARN logged while the mode `none` applies |
+| `vanillabp.adapters.<adapter-id>.tenant-id` | both | no | names the multi-tenancy tenant used by the mode `by-adapter` (default: the workflow module id). Configuring it while no level uses `by-adapter` fails the boot, because the deployment would ignore the name. It puts every workflow module into ONE tenant, so two modules bringing a BPMN process of the same id end the boot - see [keeping workflow modules apart](#keeping-workflow-modules-apart) |
 
 Example (self-managed):
 
@@ -93,7 +93,7 @@ adapter does goes over that connection: the deployment at startup, the command w
 activation request of every worker and the completion of every job. An adapter which sends no credentials can do
 none of this on such a cluster. [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/DECISIONS.md#10-authentication-belongs-to-the-connection-not-to-a-workflow)
 
-The credentials of an adapter instance live in one block, `vanillabp.adapters.<id>.auth.*`. It has no per-module or
+The credentials of an adapter instance live in one block, `vanillabp.adapters.<adapter-id>.auth.*`. It has no per-module or
 per-workflow level, because a credential belongs to the connection rather than to a workflow.
 
 | Property | Scope | Default | What it decides |
@@ -219,7 +219,7 @@ expects of the model [(why)](https://github.com/camunda-community-hub/vanillabp-
 | ad-hoc subprocess | nothing your application owns | the element is not a task of yours and gets no `@WorkflowTask` method; the activities inside it carry their own task definitions and are wired like any other task, and which of them run is decided by `zeebe:adHoc activeElementsCollection`, see below |
 
 Everything below is about a process one of your `@WorkflowService` classes claims. A process which only sits in the
-same file, and which you marked with `vanillabp.workflow-modules.<module>.workflows.<process>.implemented-externally: true`,
+same file, and which you marked with `vanillabp.workflow-modules.<workflow-module-id>.workflows.<bpmn-process-id>.implemented-externally: true`,
 is deployed as you modelled it: the adapter writes no listener, mapping or correlation key into it, opens no worker
 for it and runs no check on it ([a process nobody claims](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-process-somebody-else-serves)).
 
@@ -291,7 +291,7 @@ for it and runs no check on it ([a process nobody claims](https://github.com/van
 - **Connectors are elements VanillaBP does not serve, and you have to say so.** An element the Camunda Modeler
   built from an ELEMENT TEMPLATE carries the attribute `zeebe:modelerTemplate`, and a connector is the most
   common kind of such an element. VanillaBP ignores that attribute unless
-  `vanillabp.adapters.<id>.allow-connectors` says otherwise. The reason: you also write element templates for your
+  `vanillabp.adapters.<adapter-id>.allow-connectors` says otherwise. The reason: you also write element templates for your
   own plain job-worker tasks, and skipping those would leave a task your application serves without a worker.
   With the switch on, every element carrying the attribute AND a `zeebe:taskDefinition` is left to the
   runtime which owns it: no `@WorkflowTask` method is asked for, no worker is opened for its job type, and
@@ -310,7 +310,7 @@ for it and runs no check on it ([a process nobody claims](https://github.com/van
   job type is the task definition a `@WorkflowTask` method names, so nothing has to be rewritten for a
   method to find its listener. VanillaBP 1 served the task listener of a user task without telling you, and
   never served an execution listener. This version serves both where
-  `vanillabp.adapters.<id>.allow-listeners` says so. While that key is off, a model carrying such a listener
+  `vanillabp.adapters.<adapter-id>.allow-listeners` says so. While that key is off, a model carrying such a listener
   does not start your application. Served means: a `@WorkflowTask` method of yours names the listener's job
   type, through its TASK DEFINITION. `@WorkflowTask(id = ...)` names the element, and one element may carry a
   task and a listener at once. The refusal is on purpose. Without a method there is no worker for the job
@@ -448,7 +448,7 @@ task the cluster has, and the adapter treats it as one.
 ## Decision tables
 
 Put the `.dmn` files of your workflow module next to its BPMN files, below
-`<module>/processes/<adapter id>`, and the boot deploys them with the processes: one `DeployResourceCommand`, one
+`<workflow-module-id>/processes/<adapter-id>`, and the boot deploys them with the processes: one `DeployResourceCommand`, one
 tenant, one version step for process and decision together. Nothing has to be deployed by hand, and no property
 switches it on.
 
@@ -635,7 +635,7 @@ scope they land in is decided by the
 
 | Mode | Deployment | Job workers |
 |---|---|---|
-| `by-adapter` (default) | into a **tenant named after the workflow module**, the version-1 behavior. `vanillabp.adapters.<id>.tenant-id` overrides the name (one tenant for several modules) | subscribe for that tenant |
+| `by-adapter` (default) | into a **tenant named after the workflow module**, the version-1 behavior. `vanillabp.adapters.<adapter-id>.tenant-id` overrides the name (one tenant for several modules) | subscribe for that tenant |
 | `use-prefix` | into the **default tenant**, with prefixed identifiers instead: process ids, message names, error codes, signal/escalation names, **job types and the user-task form reference** (the latter two additionally scoped by their BPMN process) | subscribe for the prefixed job types |
 | `none` | into the default tenant, nothing prefixed, so your identifiers have to be unique across modules | subscribe for the plain job types |
 
@@ -1109,7 +1109,7 @@ the measurement yourself before switching.
 
 ## Timeouts and worker settings
 
-All of these keys live at `vanillabp.adapters.<id>.*`. The scope column says where else a value may be set, where
+All of these keys live at `vanillabp.adapters.<adapter-id>.*`. The scope column says where else a value may be set, where
 the most specific one wins (see
 [task-scoped adapter configuration](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#task-scoped-adapter-configuration)).
 
@@ -1130,7 +1130,7 @@ the most specific one wins (see
 | `request-timeout` | adapter | `PT10S` | how long a request to the cluster may take, which for an activation request is the long-polling window. Shortening it makes things worse: measured against 8.8, a shorter window cost 5.5 times the activation requests for a worse tail, so this property exists for the case nobody has met yet. It is the deadline of every OTHER request as well, including the deployment of a workflow module and every search. So a value below a second lets a healthy cluster answer too late, and the boot says so. A value which is not positive ends the boot, because a request without time cannot do anything |
 | `stream-enabled` | adapter | `false` | whether the cluster PUSHES jobs to the workers instead of only answering their polls. It lowers the delivery latency and adds no concurrency, and it makes the client wrap the execution slots in a second limit of `max-jobs-active` permits whose acquire waits for the job timeout, so with streaming on the effective limit is the smaller of the two |
 | `stream-timeout` | adapter | the client's | how long a job stream stays open before the client re-opens it. Only relevant with `stream-enabled` |
-| `message-time-to-live` | adapter, module, workflow, message | the client's `PT1H` | how long the cluster keeps a published message. The number does two jobs which pull apart: it BUFFERS a message published before its subscription exists, which wants it large, and it is the window a message id DEDUPLICATES in, which wants it small. That is why it resolves down to the single message, so a catch event whose message may repeat every minute and one published long before its subscription can differ. The most specific level is `workflows.<w>.messages.<messageName>`, a map of its own next to `tasks`: a message is not a task. `<w>` is the process whose model waits for the message, also where that is a called process and you correlate through the process service of its caller. Unset means unset: the client's own default applies and VanillaBP sets nothing on the command. Shortening it does NOT buy a short deduplication window, because the cluster sweeps expired ids on its own interval, see [message deduplication](Deviations#message-deduplication-lasts-as-long-as-the-message-ttl). A workflow started BY message reads the adapter level only: there the deduplication is wanted for as long as possible |
+| `message-time-to-live` | adapter, module, workflow, message | the client's `PT1H` | how long the cluster keeps a published message. The number does two jobs which pull apart: it BUFFERS a message published before its subscription exists, which wants it large, and it is the window a message id DEDUPLICATES in, which wants it small. That is why it resolves down to the single message, so a catch event whose message may repeat every minute and one published long before its subscription can differ. The most specific level is `workflows.<bpmn-process-id>.messages.<message-name>`, a map of its own next to `tasks`: a message is not a task. `<bpmn-process-id>` is the id of the process whose model waits for the message, also where that is a called process and you correlate through the process service of its caller. Unset means unset: the client's own default applies and VanillaBP sets nothing on the command. Shortening it does NOT buy a short deduplication window, because the cluster sweeps expired ids on its own interval, see [message deduplication](Deviations#message-deduplication-lasts-as-long-as-the-message-ttl). A workflow started BY message reads the adapter level only: there the deduplication is wanted for as long as possible |
 | `max-message-size` | adapter | the client's | the largest message the client accepts, in bytes |
 | `keep-alive` | adapter | the client's | the keep-alive interval of the client's connections |
 | `max-http-connections` | adapter | the client's `100` | how many HTTP connections the REST transport may open. Every worker holds one of them while it waits for work, and this adapter opens one worker per process and kind, so an application with as many workers as the pool has connections leaves none for the requests which answer a job. What waits then arrives up to one `request-timeout` later, and nothing else in the log explains it. The start says so and names both numbers and this key. It raises nothing on its own: the size of the pool is your decision about your own resources. Measured on 2026-09-26 against `camunda/camunda:8.10.0-rc1`, 115 workers against the client's 100 connections took 10412 ms where the same 115 against 256 took 215 ms |
@@ -1409,7 +1409,7 @@ DELETE FROM VANILLABP_TASK_DELIVERY WHERE ADAPTER_ID = 'my-c8'
 db['vanillabp-task-deliveries'].deleteMany({ adapterId: 'my-c8' })
 ```
 
-Do not match the key instead. It has the form `<adapter id>|<workflow module>|<process>|<event>|<delivery id>` only
+Do not match the key instead. It has the form `<adapter-id>|<workflow-module-id>|<bpmn-process-id>|<event>|<delivery-id>` only
 while it stays within 512 characters. A longer key is stored as `sha256:` followed by the digest of the whole key.
 So a row beginning with `sha256:` is a key which did not fit, not a damaged record. A `LIKE 'my-c8|%'` therefore
 misses exactly the records of the longest identifiers, and those are not a random sample of the table.
@@ -1785,7 +1785,7 @@ The `deployment-failure` policy above applies to this refusal like it does to a 
 application migrate AWAY from a cluster like that: the new BPMS serves the workflows, the old adapter warns
 and serves nothing. The next start then asks for one more property, because an adapter which deployed nothing
 cannot answer the BPMS election either: a workflow module serving both adapters needs
-`vanillabp.workflow-modules.<id>.election.guessing-adapters: ACCEPTED`, and the message naming it comes from
+`vanillabp.workflow-modules.<workflow-module-id>.election.guessing-adapters: ACCEPTED`, and the message naming it comes from
 VanillaBP's own election check.
 
 ### A cluster which is not there yet
@@ -1999,7 +1999,7 @@ carry.
 
 Under `by-adapter` and under `none` a job type is the plain task definition, so the workers of the processes you
 deploy fetch the jobs of the old id like any other and there is nothing to do. Under `use-prefix` a job type is
-`<module>__<process>__<task>`, which means the jobs of the old id are named after the OLD id. The adapter opens one
+`<workflow-module-id>__<bpmn-process-id>__<task-definition>`, which means the jobs of the old id are named after the OLD id. The adapter opens one
 more worker per name they carry: it asks VanillaBP which ids your module declares without a model and which task
 definitions your `@WorkflowTask` methods serve for each of them, and composes the job types the same way the deployment
 composed its own. The log of every start says which workers were opened for which declared id, or that

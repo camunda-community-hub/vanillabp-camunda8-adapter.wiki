@@ -22,7 +22,7 @@ only adds what a user of THIS adapter has to know:
 1. [Getting started](#getting-started)<br>
    The dependencies per platform, and the smallest configuration which runs.
 1. [Configuration](Configuration)<br>
-   Connecting to a cluster, all keys below `vanillabp.adapters.<id>.*`, and what your BPMN model has to look like.
+   Connecting to a cluster, all keys below `vanillabp.adapters.<adapter-id>.*`, and what your BPMN model has to look like.
 1. [What becomes of a shared value](What-becomes-of-a-shared-value)<br>
    What the cluster stores as itself, the decimal place it drops and the whole number it refuses.
 1. [Deviations](Deviations)<br>
@@ -153,7 +153,7 @@ from that [(why)](https://github.com/camunda-community-hub/vanillabp-camunda8-ad
 - the number to size those slots against is the database connection pool, not the CPU: each running handler holds a
   connection for the length of its transaction.
 
-The number is `vanillabp.adapters.<id>.worker-threads`, and
+The number is `vanillabp.adapters.<adapter-id>.worker-threads`, and
 [How many handlers run at once](Configuration#how-many-handlers-run-at-once) says what to set it to and what the
 virtual-thread mode changes. [Sizing](Sizing) puts it next to the other three numbers an operator asks for before
 the start: what one worker costs, how many the models open, and how many HTTP connections the client keeps for
