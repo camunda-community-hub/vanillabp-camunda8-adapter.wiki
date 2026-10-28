@@ -217,6 +217,46 @@ Read the number from the client of the line you use rather than from here: it is
 the POM of `io.camunda:camunda-client-java`. The 8.8 and the 8.9 line need nothing, because both platforms
 already manage a protobuf newer than their clients ask for.
 
+### The 8.9 line on Spring Boot 4.0
+
+On `2.x.y-8.9` with Spring Boot 4.0 your application pins Apache HttpClient 5 itself, before it imports the Spring
+Boot BOM:
+
+```xml
+<dependency>
+  <groupId>org.apache.httpcomponents.client5</groupId>
+  <artifactId>httpclient5</artifactId>
+  <version>5.6.5</version>
+</dependency>
+<dependency>
+  <groupId>org.apache.httpcomponents.core5</groupId>
+  <artifactId>httpcore5</artifactId>
+  <version>5.4.4</version>
+</dependency>
+<dependency>
+  <groupId>org.apache.httpcomponents.core5</groupId>
+  <artifactId>httpcore5-h2</artifactId>
+  <version>5.4.4</version>
+</dependency>
+```
+
+With `spring-boot-starter-parent` as your parent, set the properties `httpclient5.version` and `httpcore5.version`
+instead.
+
+The Camunda client talks REST through this HTTP client. The 8.9 client calls a method which came with
+`httpclient5` 5.6, and Spring Boot 4.0 manages 5.5. Without the pin your application does not start. The adapter
+stops the boot while it builds its client, with a message that names the versions on your classpath and the
+entries to add.
+
+Read the numbers from the client of your line rather than from here:
+
+```bash
+mvn dependency:tree -Dverbose -Dincludes=org.apache.httpcomponents.client5,org.apache.httpcomponents.core5
+```
+
+Spring Boot 4.1 and Quarkus 3.40 manage 5.6 already. The 8.8 and the 8.10 line ask for 5.6 as well, but they run on
+5.5, so they need nothing on Spring Boot 4.0.
+
 ### Moving to another line
 
 Moving to the next line means upgrading the cluster, so it is one decision rather than two. Renovate will not
