@@ -1194,6 +1194,10 @@ Without the attribute, the job is failed with no retries left, so the cluster ra
 failure. Camunda alone would give such a job three attempts. VanillaBP does not, because a task should run a second
 time only where somebody said that this is safe. Version 1 did the same from 1.7.1 on.
 
+Remember the tasks which run at the same time and write one workflow aggregate with a version attribute. When two
+of them commit at once, one of them fails with an optimistic locking error and needs a second attempt. So they need
+`retries` as well.
+
 The adapter reads the model of the process version the job belongs to. So a workflow which still runs on an older
 version is judged by that version's model, and changing the model only changes new workflows. If that model cannot
 be read for a moment, the job keeps one retry less, and one warning per element says so.
