@@ -42,6 +42,10 @@ need the read model either, for a workflow your application started:
   service task your method left open. VanillaBP wrote down the process instance of that task when it handed you the
   task.
 
+A workflow which version 1 started has no such key written down. The first `aggregateChanged` without a task id
+searches for it, and VanillaBP then writes down the key the search found. From then on, everything above holds for
+that workflow as well. The search happens once per workflow, and it needs the read model.
+
 VanillaBP still searches before:
 
 - `aggregateChanged` with a task id, where the task runs in a subprocess, to find the scope it runs in;
@@ -187,4 +191,6 @@ These are the known gaps of the current version.
 1. **A workflow VanillaBP did not see start**, for example one started by another application, has no row which
    names its adapter. For such a workflow, a node
    which knows nothing about it (after a restart, or a second node) answers `WorkflowNotFoundException` while the
-   exporter stands still, and drops a planned entry as stale.
+   exporter stands still, and drops a planned entry as stale. A workflow which version 1 started gets its row at its
+   first `aggregateChanged` without a task id, as long as the read model works at that moment. A workflow started
+   by another application gets it the same way.
