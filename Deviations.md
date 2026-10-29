@@ -522,14 +522,18 @@ iterations produced one handler job. No fix is announced.
 ## Each compensation handler runs in a transaction of its own
 
 A compensation handler is a service task, and every service task is a job here. So each handler gets its
-own transaction and its own retries, like any other task. Camunda 7 does the opposite: it runs all
+own transaction, like any other task. Camunda 7 does the opposite: it runs all
 handlers of a throw event in one transaction, and a failing handler makes all of them run again, see
 [A compensation runs in one transaction](https://github.com/camunda-community-hub/vanillabp-camunda7-adapter/wiki/Deviations#a-compensation-runs-in-one-transaction).
+Here a failed handler runs again only where its task writes `retries`, see
+[A task is retried only where the model asks for it](Configuration#a-task-is-retried-only-where-the-model-asks-for-it).
 
 Measured on 2026-10-07 against `camunda/camunda:8.10.0`. The model books a hotel, charges a payment and
 then undoes both, so one handler cancels the booking and the other refunds the payment. The refund threw on
 its first attempt. It ran again after the retry backoff and then succeeded. The cancellation ran once, and
 what it wrote stayed written. The workflow moved on once both handlers were done.
+That run was made before the adapter asked the model for retries. Today the refund
+runs a second time only if its task writes `retries`.
 
 So write each handler so that it can stand alone. When the refund fails, the booking is already cancelled,
 and nothing undoes that cancellation. A handler which only makes sense if another one also succeeded
