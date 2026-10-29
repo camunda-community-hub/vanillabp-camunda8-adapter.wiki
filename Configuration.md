@@ -43,8 +43,8 @@ Looking for a key you had in VanillaBP 1? It is still documented, in the migrati
 1. [Several clusters side by side](#several-clusters-side-by-side)<br>
    Two adapter ids of this type in one application, and what two ids on one cluster cost.
 1. [What an operator gets to see](#what-an-operator-gets-to-see)<br>
-   The line a task nobody finds any more leaves behind, what an incident says, the outbox entry a refused start
-   ends in, the meters
+   The line a task nobody finds any more leaves behind, what an incident says, how to find a workflow which waits
+   for a job nobody fetches, the outbox entry a refused start ends in, the meters
    this adapter adds and the health check which asks the cluster.
 1. [The versions this cluster still holds](#the-versions-this-cluster-still-holds)<br>
    What the boot asks about older process versions, and how to stop it asking about the ones you retired.
@@ -253,8 +253,9 @@ for it and runs no check on it ([a process nobody claims](https://github.com/van
   manages it. Only the shape of the element counts. Nothing asks whether some worker on your cluster would fetch
   the job, because your model already says who serves the task. The element is refused, not left alone, because
   of what this shape would cost you. The cluster hands out a job of type `io.camunda.zeebe:userTask`, and this
-  version opens no worker for that job type. So a workflow which reaches such an element stays there until the
-  job's retries are used up. Nothing tells your application about the task. And `completeUserTask` cannot complete
+  version opens no worker for that job type. So a workflow which reaches such an element stays there, with no
+  incident, until something takes the job ([a job nobody fetches](#a-job-nobody-fetches)). Nothing tells your
+  application about the task. And `completeUserTask` cannot complete
   it, because such a task hands out a job key while the cluster expects a user-task key. So the
   deployment refuses a BPMN process which one of your `@WorkflowService` classes claims and which carries such an
   element. That class says your application stands in for the process. The message names the process, the
@@ -315,7 +316,7 @@ for it and runs no check on it ([a process nobody claims](https://github.com/van
   type, through its TASK DEFINITION. `@WorkflowTask(id = ...)` names the element, and one element may carry a
   task and a listener at once. The refusal is on purpose. Without a method there is no worker for the job
   type. The cluster creates the job anyway, and the workflow stops right there with no incident and no
-  message. **A listener whose job type no method of yours names does not deploy
+  message ([a job nobody fetches](#a-job-nobody-fetches)). **A listener whose job type no method of yours names does not deploy
   either, where one of your `@WorkflowService` classes claims the process.** That class says your
   application stands in for the process, and a job nobody answers breaks that promise. Where such a job IS
   answered elsewhere, for example by a worker you run beside this application, write
@@ -1911,6 +1912,49 @@ a job about a workflow this application does not own. Its message already says e
 
 VanillaBP 1 had the key at the workflow-module level only, and wrote the stack trace without the chain in front
 of it. A configuration written for version 1 keeps working.
+
+### A job nobody fetches
+
+The incident above needs somebody who fails the job. Some jobs never meet anybody: a connector on a cluster with
+no connector runtime, a user task without `zeebe:userTask`, a job type written as an expression, the job worker
+flavour of an ad-hoc subprocess, a listener no method names. The boot refuses most of these where one of your
+`@WorkflowService` classes claims the process. A connector you allowed with `allow-connectors`, a process none of
+your classes claims, or a task marked `implemented-externally` whose worker is not running can still bring a
+workflow to such an element.
+
+Such a job never becomes an incident. A job loses a retry only when a worker fails it. A job nobody fetches is
+never failed, so it keeps all of its retries, and the cluster has no other reason to raise an incident. The
+workflow waits at the element until something takes the job. Nothing ends that wait on its own.
+
+Measured against `camunda/camunda:8.10.6` on 2026-10-29, one workflow per case, watched for fifteen minutes:
+
+| The job                                                    | Retries at the start | Retries after 15 minutes | Incident |
+|------------------------------------------------------------|----------------------|--------------------------|---|
+| service task without `retries`                             | 3                    | 3                        | none |
+| service task with `retries="5"`                            | 5                    | 5                        | none |
+| connector (`io.camunda:http-json:1`), no connector runtime | 3                    | 3                        | none |
+| user task without `zeebe:userTask`                         | 1                    | 1                        | none |
+| job type written as an expression                          | 3                    | 3                        | none |
+| fetched four times by a worker which never answered        | 3                    | 3                        | none |
+
+The last row is a worker which takes the job and then dies. Its lock ran out four times, and each time the job
+came back with its retries untouched. A lock which runs out is not a failure either.
+
+Every one of these workflows stayed `ACTIVE`, with `hasIncident: false`, and the element stayed `ACTIVE` as well. So
+nothing raises an alarm. The cluster sees a healthy workflow. Your application never saw the job, so its log and the
+[meters of this adapter](#the-meters-this-adapter-adds) say nothing about it.
+
+This is how you find such a workflow:
+
+- In Operate it is active, its token sits on the element, and there is no incident. The only sign is time: the
+  workflow has been there far longer than the task ever takes.
+- The job search of the cluster, `POST /v2/jobs/search`, lists the job with `state` `CREATED`, an empty `worker`,
+  no `deadline`, and a `lastUpdateTime` equal to its `creationTime`. Filter by the job `type` you suspect, or by
+  `processInstanceKey`. A job a worker took and then dropped shows `TIMED_OUT` and the name of that worker instead.
+- A user task without `zeebe:userTask` does not show up in the user task search at all. Its job is the only trace.
+
+There is nothing to retry in Operate, because there is no incident to resolve. Start whatever serves the job type,
+or cancel the workflow, or migrate it to a process version whose element your application serves.
 
 ### When a start is refused for good
 

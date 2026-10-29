@@ -357,8 +357,8 @@ Where `allow-connectors` is on, VanillaBP stops looking at every element which w
 and names a job type of its own. In practice that means every outbound connector of your model. It asks for no
 `@WorkflowTask` method, opens no worker for the job type, and cannot tell you whether anything on that cluster
 serves it. Where no connector runtime is deployed, or where it does not see the tenant your workflow module runs
-in, the workflow reaches the element, stops there, and the job ends in an incident once its retries are used up.
-No boot check can detect that in advance. That is why the boot writes a warning naming the elements instead, and
+in, the workflow reaches the element and stops there. No incident is raised, because nobody fails the job, so its
+retries never count down, see [a job nobody fetches](Configuration#a-job-nobody-fetches). No boot check can detect that in advance. That is why the boot writes a warning naming the elements instead, and
 why no key silences it.
 
 Two more things the marker costs you. Your model stops being portable. A connector is a Camunda 8 element. On
@@ -382,8 +382,8 @@ carries a `zeebe:taskDefinition`, a worker has to fetch that job and complete it
 to activate, round after round. A `@WorkflowTask` method has no way to say that, so VanillaBP opens no worker for
 such an element.
 
-A workflow which reached the element would stop there. The job the cluster activated is fetched by nothing and ends
-in an incident once its retries are used up. Nothing later in the boot notices it, because the element produces no
+A workflow which reached the element would stop there. The job the cluster creates is fetched by nothing, and it
+never becomes an incident, see [a job nobody fetches](Configuration#a-job-nobody-fetches). Nothing later in the boot notices it, because the element produces no
 task spec, so no check misses a method.
 
 So if one of your `@WorkflowService` classes claims a BPMN process which carries such an element, that process does
@@ -402,7 +402,7 @@ A `zeebe:taskListener` of a Camunda-managed user task and a `zeebe:executionList
 job type. VanillaBP serves such a listener where a `@WorkflowTask` method of yours names that job type, see
 [the BPMN model](Configuration#the-bpmn-model-for-camunda-8). A listener no method names is served by nothing here.
 The cluster creates its job the moment it reaches the listener, so a workflow stands inside the element until
-something takes that job, with no incident and nothing in any log.
+something takes that job, with no incident and nothing in any log, see [a job nobody fetches](Configuration#a-job-nobody-fetches).
 
 So if one of your `@WorkflowService` classes claims a BPMN process which carries such a listener, that process does
 not deploy. The exception is a configuration which says that something else answers the job:
@@ -428,7 +428,7 @@ carries a `formKey`, and whether or not some worker on the cluster would fetch t
 serves the task, and that is already the answer.
 
 It is refused, not left alone, because of what the shape would cost you. A workflow which reaches such an element
-stands there until the job's retries are used up. No notification arrives when the task is created or canceled. And
+stands there with no incident until something takes the job, see [a job nobody fetches](Configuration#a-job-nobody-fetches). No notification arrives when the task is created or canceled. And
 `completeUserTask` cannot complete it, because the id such a task hands out is a job key, while the cluster expects
 a user-task key.
 
@@ -455,7 +455,7 @@ of your model and subscribes exactly the string the model says, so an expression
 element to nobody. The cluster evaluates such a job type and creates the job under the result of the
 expression, while the worker waits under the expression itself. And even in a place where Camunda
 does not evaluate an expression, no `@WorkflowTask` method can be named after one. A workflow reaches
-the element and stands there, and the job ends in an incident once its retries are used up.
+the element and stands there with no incident, see [a job nobody fetches](Configuration#a-job-nobody-fetches).
 
 So if one of your `@WorkflowService` classes claims a BPMN process which names a job type this way,
 that process does not deploy. Your application does not start. The message names the attribute, the
