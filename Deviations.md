@@ -305,7 +305,7 @@ idempotency key. A redelivery after the TTL (time to live) could correlate a sec
 window of the engine's own mechanism, not something the adapter can widen. It is also the LONGER of the two nets.
 The platform's outbox deduplicates only what is still waiting to be sent. So for the length of the TTL the cluster
 refuses a second legitimate correlation of the same message name and correlation id for one aggregate. The TTL is
-one hour unless you set `message-time-to-live`.
+one hour unless you set `message-time-to-live` for the workflow module, the workflow or the message.
 
 What the derived message id DOES tell apart are separate activations of a BPMN element: the elements of a
 multi-instance activity carry their own, so their correlations are separate messages for the cluster as well. What
