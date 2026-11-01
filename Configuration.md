@@ -1220,6 +1220,15 @@ A listener you modelled and allowed with `allow-listeners` follows the same rule
 Without the attribute, a failed listener job raises the incident at once, and one line per listener says why. A
 method which serves a listener may write as well, so it runs a second time only where you said this is safe.
 
+The listeners VanillaBP writes into your model follow the same rule. One sits on each start event and builds the
+workflow aggregate of a workflow somebody started without VanillaBP. One sits on the process and calls your
+`@WorkflowEnded` method, and from line 8.10 on a second one does that for a canceled workflow. Nobody can write
+`retries` on them, so a failure raises the incident at once. Your `@WorkflowStartedByBpms` and `@WorkflowEnded`
+methods run once per delivery and are not tried again on their own. To try again, give the job a retry in Operate
+and resolve the incident. VanillaBP still writes `retries="1"` on these listeners. That retry is only used when a
+delivery gets lost on the way, see
+[a delivery can be late](Deviations#a-delivery-can-be-late-when-its-activation-is-lost-on-the-way).
+
 The backoff below matters only where the element writes `retries`. Without it, there is no next attempt to wait for.
 
 ### A backoff the model brings
@@ -1951,6 +1960,9 @@ This is how you find such a workflow:
 - The job search of the cluster, `POST /v2/jobs/search`, lists the job with `state` `CREATED`, an empty `worker`,
   no `deadline`, and a `lastUpdateTime` equal to its `creationTime`. Filter by the job `type` you suspect, or by
   `processInstanceKey`. A job a worker took and then dropped shows `TIMED_OUT` and the name of that worker instead.
+  But a job a worker holds right now looks exactly like one nobody fetches: the search does not show an activation.
+  Measured against `camunda/camunda:8.10.7` on 2026-11-01, half a minute after a worker took the job. So the
+  fields alone prove nothing. The sign is time again: a `CREATED` job far older than its task ever takes.
 - A user task without `zeebe:userTask` does not show up in the user task search at all. Its job is the only trace.
 
 There is nothing to retry in Operate, because there is no incident to resolve. Start whatever serves the job type,

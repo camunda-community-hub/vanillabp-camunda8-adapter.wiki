@@ -339,7 +339,8 @@ shortens the delay, but it has a price. The timeout is the lock a handler runs u
 needs, and you get a second delivery of work which is still running.
 
 The first of the two cases only works for a job which has a retry left to be handed back. That is why VanillaBP
-models the lifecycle listeners of a user task with one retry. Version 1 modelled them with none, and such a job
+models every listener it writes with one retry: the lifecycle listeners of a user task, the listener on each start
+event and the listeners on the process which report its end. Version 1 modelled the user-task listeners with none, and such a job
 dies of the lost delivery instead. The cluster writes an incident saying `Failed to send activated jobs to client` and
 the user task stands in `CREATING`, where no command reaches it any more. The one retry is not a second attempt for a
 notification your handler failed. That one is still reported with no retries left, so the first failure raises the
@@ -347,8 +348,11 @@ incident. What it costs you once is a new process version per model with a Camun
 [what the upgrade asks of you](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/UPGRADE.md#your-user-task-models-get-one-new-process-version).
 
 A notification staying away far LONGER than the job timeout has been seen once and is not explained by either
-case. If you see it, check what the cluster says about the job at that moment. A job it still reports as
-`CREATED` was waiting to be fetched, and nobody fetched it. A job which is gone reached somebody.
+case. If you see it, check what the cluster says about the job at that moment. A job which is gone reached
+somebody. A job it still reports as `CREATED` has not been answered yet. It may be waiting to be fetched, or a
+worker may hold it right now: the job search does not show an activation. Measured against
+`camunda/camunda:8.10.7`: half a minute after a worker took a job, the search still listed it as `CREATED`, with
+an empty worker and no deadline.
 [Details](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter/blob/main/README.md#a-job-activated-for-a-worker-which-never-saw-it)
 
 ## An element another runtime serves is not checked
