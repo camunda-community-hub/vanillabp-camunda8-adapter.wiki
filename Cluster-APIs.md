@@ -109,6 +109,7 @@ user tasks, element instances and incidents.
 | Ask which versions of a process the cluster holds, deleted definitions excluded | `newProcessDefinitionSearchRequest` | version tags in `@WorkflowTask(version = ...)`, and the [check of older versions](Configuration#the-versions-this-cluster-still-holds) |
 | Read the model of a version this application did not deploy | `newProcessDefinitionGetXmlRequest` | the same check, the judgements of what a held version starts on and forks into, and the viewer showing an older definition; the definition key it needs comes from the search above |
 | Read elements and open incidents of a workflow | `newElementInstanceSearchRequest`, `newIncidentsByProcessInstanceSearchRequest` | the viewer's history |
+| Find out whether a task was refused because its workflow is suspended | `newJobSearchRequest` or `newUserTaskGetRequest`, then `newProcessInstanceGetRequest` | only after the cluster refused a command about a task with `409`, and only from the 8.10 line on, see [A suspended workflow](A-suspended-workflow#how-the-adapter-finds-out) |
 
 Before re-dispatching a start, the search counts only the instances of the aggregate whose `startDate` is at or after
 the moment the start was planned. An aggregate may

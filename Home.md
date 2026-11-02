@@ -31,6 +31,8 @@ only adds what a user of THIS adapter has to know:
    Every call this adapter makes against a cluster and what it is for.
 1. [When the read model fails](When-the-read-model-fails)<br>
    What happens while the secondary storage is down or the exporter stands still, and what to do.
+1. [A suspended workflow](A-suspended-workflow)<br>
+   What your call and the outbox do while a workflow is suspended, from 8.10 on.
 1. [What a handler may assume about its thread](#what-a-handler-may-assume-about-its-thread)<br>
    How many handlers run at once, and what blocking one of them costs.
 1. [Sizing](Sizing)<br>
