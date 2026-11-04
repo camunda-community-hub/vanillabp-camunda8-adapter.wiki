@@ -16,6 +16,8 @@ have to do anything for it.
    When the cluster hands it out again, and what that means for an asynchronous task.
 1. [How the adapter finds out](#how-the-adapter-finds-out)<br>
    The refusal, the two questions after it, and the moment in which they read the old state.
+1. [What an extension hears](#what-an-extension-hears)<br>
+   The Business Cockpit and other extensions learn about the suspension at once.
 1. [Release lines](#release-lines)<br>
    Why the lines 8.8 and 8.9 behave as before.
 
@@ -103,6 +105,20 @@ command, in the same measurement. A call in that moment reads the workflow as ac
   answer [waits in the outbox](#an-answer-which-was-already-on-its-way) until the resume.
 
 Either way nothing is lost. The adapter accepts this window rather than asking the engine on every call.
+
+## What an extension hears
+
+Each time the adapter finds a suspension, it tells the extensions of VanillaBP, for example the
+Business Cockpit. It does so just before your call gets the exception, and just before the outbox
+entry waits, on every attempt. The extension gets the adapter id, the workflow module, the process,
+the aggregate id, the process instance key and the task. So the cockpit can show the workflow as
+suspended at once, and does not have to wait for its own check.
+
+Your application sees nothing of this. Whatever an extension does with the news, your call gets
+the same exception. The worker of a synchronous `@WorkflowTask` method does not report a suspension,
+because it does not ask why the cluster refused its completion. See
+[Extensions](https://github.com/vanillabp/adapter-platform-integration/wiki/Extensions) for what an
+extension author gets.
 
 ## Release lines
 
